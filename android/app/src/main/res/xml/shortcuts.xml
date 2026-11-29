@@ -2,7 +2,7 @@
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
     <shortcut
         android:enabled="true"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/ic_widget_sos"
         android:shortcutId="sos"
         android:shortcutLongLabel="@string/shortcut_sos_long"
         android:shortcutShortLabel="@string/shortcut_sos_short">
@@ -14,7 +14,7 @@
     </shortcut>
     <shortcut
         android:enabled="true"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@drawable/ic_widget_capture"
         android:shortcutId="capture"
         android:shortcutLongLabel="@string/shortcut_capture_long"
         android:shortcutShortLabel="@string/shortcut_capture_short">
