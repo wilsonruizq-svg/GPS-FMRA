@@ -500,6 +500,23 @@ class NamedPlacesService {
     );
   }
 
+  Future<NamedPlace?> getById(String id) async {
+    final placeId = id.trim();
+    if (placeId.isEmpty) return null;
+    try {
+      final rows = await _sb
+          .from('named_places')
+          .select(_placeSelect)
+          .eq('id', placeId)
+          .limit(1);
+      if (rows.isEmpty) return null;
+      return NamedPlace.fromMap(Map<String, dynamic>.from(rows.first as Map));
+    } catch (e) {
+      debugPrint('NamedPlacesService.getById: $e');
+      return null;
+    }
+  }
+
   /// Quita la foto de un lugar propio: columna `photo_path` y objeto en Storage.
   Future<NamedPlace> removePhoto({required String placeId}) async {
     final uid = _uid;

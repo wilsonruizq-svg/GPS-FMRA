@@ -10,6 +10,7 @@ import '../../chat/widgets/chat_unread_badge.dart';
 import '../../places/edit_named_place_dialog.dart';
 import '../../places/named_places_service.dart';
 import '../../places/whatsapp_share.dart';
+import '../../quick_actions/pending_edit_store.dart';
 import '../groups_service.dart';
 import 'accept_invite_screen.dart';
 import 'group_detail_screen.dart';
@@ -679,16 +680,30 @@ class _GroupsScreenState extends State<GroupsScreen> {
                                 ),
                               ),
                             ),
-                            if ((p.description ?? '').trim().isNotEmpty) ...[
+                            if (PendingEditStore.stripMarker(p.description)
+                                .isNotEmpty) ...[
                               const SizedBox(height: 2),
                               Text(
-                                p.description!.trim(),
+                                PendingEditStore.stripMarker(p.description),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context)
                                     .textTheme
                                     .bodyMedium
                                     ?.copyWith(color: AppColors.midBlue),
+                              ),
+                            ],
+                            if (PendingEditStore.looksPending(p.description)) ...[
+                              const SizedBox(height: 2),
+                              Text(
+                                AppStrings.quickEditPendingBadge,
+                                style: Theme.of(context)
+                                    .textTheme
+                                    .labelSmall
+                                    ?.copyWith(
+                                      color: AppColors.accentRed,
+                                      fontWeight: FontWeight.w700,
+                                    ),
                               ),
                             ],
                             const SizedBox(height: 2),

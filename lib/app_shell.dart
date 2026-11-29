@@ -8,12 +8,18 @@ import 'core/l10n/app_strings.dart';
 import 'core/theme/app_theme.dart';
 import 'modules/chat/chat_alert_service.dart';
 import 'modules/groups/exit_pin_service.dart';
+import 'modules/groups/groups_service.dart';
 import 'modules/groups/screens/groups_screen.dart';
 import 'modules/groups/widgets/exit_pin_dialog.dart';
 import 'modules/location/location_share_session.dart';
 import 'modules/map/map_place_focus.dart';
 import 'modules/map/screens/map_shell_screen.dart';
+import 'modules/places/edit_named_place_dialog.dart';
 import 'modules/places/named_places_service.dart';
+import 'modules/quick_actions/pending_edit_store.dart';
+import 'modules/quick_actions/quick_actions_bridge.dart';
+import 'modules/quick_actions/quick_actions_controller.dart';
+import 'modules/quick_actions/quick_capture_service.dart';
 import 'modules/settings/screens/settings_screen.dart';
 
 /// Navegación principal post-login: mapa, grupos, ajustes.
@@ -33,6 +39,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int _index = 0;
   final _exitPin = ExitPinService();
   bool _exitGateBusy = false;
+  bool _quickBusy = false;
+  StreamSubscription<String>? _quickSub;
+  final _places = NamedPlacesService();
+  final _pendingStore = PendingEditStore();
+  final _capture = QuickCaptureService();
 
   static const _titles = [
     AppStrings.mapTitle,
@@ -48,12 +59,17 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     unawaited(ChatAlertService.instance.start());
     LocationShareSession.instance.attach();
     MapPlaceFocus.revision.addListener(_onMapFocusRequested);
+    final bridge = QuickActionsBridge.instance;
+    bridge.ensureListening();
+    _quickSub = bridge.actions.listen(_routeNativeQuickAction);
+    unawaited(_consumeNativeQuickAction());
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     MapPlaceFocus.revision.removeListener(_onMapFocusRequested);
+    unawaited(_quickSub?.cancel());
     LocationShareSession.instance.detach();
     unawaited(ChatAlertService.instance.stop());
     super.dispose();
@@ -67,6 +83,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       case AppLifecycleState.resumed:
         unawaited(ChatAlertService.instance.onForeground());
         LocationShareSession.instance.onAppResumed();
+        unawaited(_consumeNativeQuickAction());
       case AppLifecycleState.inactive:
       case AppLifecycleState.hidden:
       case AppLifecycleState.paused:
@@ -83,6 +100,106 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
     ChatAlertService.instance.setShellTabIndex(0);
     unawaited(ChatAlertService.instance.ensureRunning());
+  }
+
+  Future<void> _consumeNativeQuickAction() async {
+    final raw = await QuickActionsBridge.instance.takePendingAction();
+    if (raw == null || !mounted) return;
+    await _routeNativeQuickAction(raw);
+  }
+
+  Future<void> _routeNativeQuickAction(String raw) async {
+    final kind = QuickActionsController.parseKind(raw);
+    if (kind == null || !mounted || _quickBusy) return;
+    _quickBusy = true;
+    try {
+      switch (kind) {
+        case QuickActionKind.sos:
+          _routeSosToMap();
+        case QuickActionKind.capture:
+          await _handleCaptureShortcut();
+        case QuickActionKind.editDraft:
+          await _handleEditDraft();
+      }
+    } finally {
+      _quickBusy = false;
+    }
+  }
+
+  void _routeSosToMap() {
+    if (_index != 0) {
+      setState(() => _index = 0);
+      ChatAlertService.instance.setShellTabIndex(0);
+      unawaited(ChatAlertService.instance.ensureRunning());
+    }
+    GpsFmraApp.messengerKey.currentState?.showSnackBar(
+      const SnackBar(content: Text(AppStrings.quickSosFromShortcut)),
+    );
+    // MapShellScreen escucha y abre el mismo diálogo de confirmación SOS.
+    QuickActionsController.requestSos();
+  }
+
+  /// Solo GPS + borrador «Solo yo» + notificación; la edición queda para después.
+  Future<void> _handleCaptureShortcut() async {
+    try {
+      await _capture.captureAndSaveDraft();
+      if (!mounted) return;
+      unawaited(
+        QuickActionsBridge.instance.showDraftSavedNotification(
+          title: AppStrings.quickCaptureNotifTitle,
+          body: AppStrings.quickCaptureNotifBody,
+        ),
+      );
+      GpsFmraApp.messengerKey.currentState?.showSnackBar(
+        const SnackBar(
+          content: Text(AppStrings.quickCaptureSaved),
+          duration: Duration(seconds: 3),
+        ),
+      );
+      // De vuelta al escritorio: pensado para capturar conduciendo.
+      unawaited(QuickActionsBridge.instance.moveTaskToBack());
+    } catch (e) {
+      if (!mounted) return;
+      final msg = e is StateError ? e.message : AppStrings.quickCaptureError;
+      GpsFmraApp.messengerKey.currentState?.showSnackBar(
+        SnackBar(content: Text(msg)),
+      );
+    }
+  }
+
+  Future<void> _handleEditDraft() async {
+    NamedPlace? place;
+    for (final id in await _pendingStore.listIds()) {
+      place = await _places.getById(id);
+      if (place != null) break;
+      await _pendingStore.remove(id);
+    }
+    if (!mounted) return;
+    if (place == null) {
+      await _pendingStore.clear();
+      await QuickActionsBridge.instance.cancelDraftReminder();
+      GpsFmraApp.messengerKey.currentState?.showSnackBar(
+        const SnackBar(content: Text(AppStrings.quickEditDraftEmpty)),
+      );
+      return;
+    }
+
+    var groups = const <FamilyGroup>[];
+    try {
+      groups = await GroupsService().listMyGroups();
+    } catch (_) {}
+    if (!mounted) return;
+
+    final updated = await showEditNamedPlaceDialog(
+      context: context,
+      place: place,
+      places: _places,
+      groups: groups,
+    );
+    if (!mounted || updated == null) return;
+    GpsFmraApp.messengerKey.currentState?.showSnackBar(
+      const SnackBar(content: Text(AppStrings.placeEditSaved)),
+    );
   }
 
   void _onTabSelected(int i) {

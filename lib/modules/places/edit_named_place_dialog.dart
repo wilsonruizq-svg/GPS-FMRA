@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../../core/l10n/app_strings.dart';
 import '../groups/groups_service.dart';
+import '../quick_actions/pending_edit_store.dart';
+import '../quick_actions/quick_actions_bridge.dart';
 import 'named_place_form_dialog.dart';
 import 'named_places_service.dart';
 
@@ -36,7 +38,7 @@ Future<NamedPlace?> showEditNamedPlaceDialog({
     groups: groups,
     initialGroup: initialGroup,
     initialName: place.name,
-    initialDescription: place.description ?? '',
+    initialDescription: PendingEditStore.stripMarker(place.description),
     initialCategoryId: place.categoryId,
     initialShareWithGroup: place.isShared,
     title: AppStrings.placeEditTitle,
@@ -83,5 +85,20 @@ Future<NamedPlace?> showEditNamedPlaceDialog({
     }
   }
 
+  await _clearPendingDraft(place.id);
   return updated;
+}
+
+/// Una captura del widget deja de recordarse en cuanto se guarda su edición.
+Future<void> _clearPendingDraft(String placeId) async {
+  try {
+    final store = PendingEditStore();
+    final ids = await store.listIds();
+    if (!ids.contains(placeId)) return;
+    await store.remove(placeId);
+    if (await store.hasPending) return;
+    final bridge = QuickActionsBridge.instance;
+    await bridge.cancelDraftReminder();
+    await bridge.cancelDraftNotification();
+  } catch (_) {}
 }
