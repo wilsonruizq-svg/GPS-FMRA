@@ -55,6 +55,10 @@ Las migraciones están en `supabase/migrations/`. **No incluyen secretos.**
       upserts de `location_updates` (throttle 5 min / ≥50 m + dedupe).
       Éxito: `location_history_from_updates_ok = true` y
       `history_sample_trigger_ok = true`.)
+   11d. `supabase/migrations/20261128210000_location_history_window_30d.sql`
+      (**APPLY GF-76:** ventana historial **30 días** (720 h) en RPCs
+      list_*_location_history; limit default 2000 / máx 5000.
+      Éxito: `location_history_window_30d_ok = true`.)
    12. `supabase/migrations/20261102273000_sos_acks.sql`
       (**APPLY para Aceptar grupal:** tabla `sos_acks` + RPC `ack_sos` /
       `list_sos_ack_progress`. El emisor ve pendientes; el SOS se resuelve

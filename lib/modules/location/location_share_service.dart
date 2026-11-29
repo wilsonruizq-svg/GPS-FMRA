@@ -283,11 +283,17 @@ class LocationShareService {
     }
   }
 
+  /// Ventana de consulta historial (GF-76): ≥ 30 días.
+  static const historyQueryHours = 30 * 24; // 720
+  static const historyQueryLimit = 2000;
+  static const historyQueryHoursMax = 30 * 24; // 720
+  static const historyQueryLimitMax = 5000;
+
   /// Historial reciente **propio** (auth.uid) del grupo.
   Future<List<HistoryPoint>> fetchOwnHistory({
     required String groupId,
-    int hours = 24,
-    int limit = 200,
+    int hours = historyQueryHours,
+    int limit = historyQueryLimit,
   }) async {
     final uid = _uid;
     return fetchMemberHistory(
@@ -304,8 +310,8 @@ class LocationShareService {
   Future<List<HistoryPoint>> fetchMemberHistory({
     required String groupId,
     required String userId,
-    int hours = 24,
-    int limit = 200,
+    int hours = historyQueryHours,
+    int limit = historyQueryLimit,
     bool forceOwnOnlyFallback = false,
   }) async {
     final uid = _uid;
@@ -364,8 +370,8 @@ class LocationShareService {
   /// @deprecated Usar [fetchOwnHistory] / [fetchMemberHistory].
   Future<List<HistoryPoint>> fetchGroupHistory({
     required String groupId,
-    int hours = 24,
-    int limit = 200,
+    int hours = historyQueryHours,
+    int limit = historyQueryLimit,
   }) =>
       fetchOwnHistory(groupId: groupId, hours: hours, limit: limit);
 
@@ -376,16 +382,16 @@ class LocationShareService {
   }) async {
     try {
       final uid = _uid;
-      final since = DateTime.now()
-          .toUtc()
-          .subtract(Duration(hours: hours.clamp(1, 72)));
+      final since = DateTime.now().toUtc().subtract(
+            Duration(hours: hours.clamp(1, historyQueryHoursMax)),
+          );
       final rows = await _sb
           .from('location_history')
           .select('id, user_id, lat, lon, accuracy_m, recorded_at')
           .eq('user_id', uid)
           .gte('recorded_at', since.toIso8601String())
           .order('recorded_at', ascending: false)
-          .limit(limit.clamp(1, 500));
+          .limit(limit.clamp(1, historyQueryLimitMax));
       // groupId se valida en el caller (selector); RLS own-only basta.
       // Si hace falta pertenencia, el RPC es el camino preferido.
       final points = _mapHistoryRows(rows, onlyUserId: uid);

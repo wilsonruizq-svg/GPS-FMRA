@@ -18,11 +18,20 @@
 Éxito: `location_history_from_updates_ok = true` y
 `history_sample_trigger_ok = true`.
 
+4. **GF-76 ventana 30 días (APPLY):**
+
+`supabase/migrations/20261128210000_location_history_window_30d.sql`
+
+Éxito: `location_history_window_30d_ok = true`.
+Consulta: **720 h (30 d)**, hasta 2000 filas (máx 5000). Sin job de purge
+(las filas no se borran solas).
+
 ## App
 
 - Historial desde mapa/grupo (entrada discreta; no Ajustes — GF-38).
 - Live: todos los del grupo con consentimiento.
 - Historial de **otro**: solo admin del grupo.
+- Ventana UI/RPC: **≥ 30 días**.
 - Muestreo: ~5 min o movimiento ≥ ~50 m; sin puntos estáticos duplicados.
 - Publicación: desde `AppShell` (no requiere quedarse en pestaña Mapa).
 

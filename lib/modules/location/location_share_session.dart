@@ -92,7 +92,18 @@ class LocationShareSession {
       unawaited(_bootstrapPublishLoop());
       return;
     }
+    unawaited(LocationKeepAlive.startNativeKeepAlive());
     unawaited(publishFromFix(force: true));
+  }
+
+  /// App minimizada / pantalla off: **no** detiene stream ni timers.
+  /// Reafirma FGS nativo para que ColorOS no mate el proceso.
+  void onAppBackgrounded() {
+    if (!_sessionActive) return;
+    unawaited(LocationKeepAlive.startNativeKeepAlive());
+    if (_positionSub == null) {
+      unawaited(_bootstrapPublishLoop());
+    }
   }
 
   /// GF-74: tras crear/unirse a un grupo, refresca consents de **todas**
@@ -185,7 +196,9 @@ class LocationShareSession {
     if (defaultTargetPlatform == TargetPlatform.android) {
       return AndroidSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 8,
+        // 0: el FGS debe entregar fixes aunque esté quieto (timers Dart
+        // a menudo se congelan en background OEM).
+        distanceFilter: 0,
         intervalDuration: const Duration(seconds: 2),
         // GF-76: permitir fixes un poco más viejos en background OEM.
         maxUpdateAge: const Duration(seconds: 60),
@@ -205,7 +218,7 @@ class LocationShareSession {
     if (defaultTargetPlatform == TargetPlatform.iOS) {
       return AppleSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 8,
+        distanceFilter: 0,
         activityType: ActivityType.otherNavigation,
         pauseLocationUpdatesAutomatically: false,
         allowBackgroundLocationUpdates: true,
@@ -214,7 +227,7 @@ class LocationShareSession {
     }
     return const LocationSettings(
       accuracy: LocationAccuracy.high,
-      distanceFilter: 8,
+      distanceFilter: 0,
     );
   }
 
@@ -226,11 +239,13 @@ class LocationShareSession {
       permission = await Geolocator.requestPermission();
     }
     if (permission == LocationPermission.whileInUse) {
-      // Segunda petición: en Android 10+ puede ofrecer "todo el tiempo".
+      // Segunda petición: en Android 10+ ofrece "Permitir todo el tiempo".
       try {
         permission = await Geolocator.requestPermission();
       } catch (_) {}
     }
+    // Producto: continuous background. whileInUse aún permite FGS, pero
+    // always es el objetivo; no bloqueamos publicación si solo whileInUse.
     return permission == LocationPermission.whileInUse ||
         permission == LocationPermission.always;
   }
