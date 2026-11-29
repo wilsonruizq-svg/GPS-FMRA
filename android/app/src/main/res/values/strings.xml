@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">GPS-FMRA</string>
-    <string name="widget_title">Accesos</string>
+    <string name="widget_title">Hora y accesos</string>
     <string name="widget_sos">SOS</string>
     <string name="widget_capture">Captura</string>
-    <string name="widget_description">SOS y Captura rápidos</string>
+    <string name="widget_description">Reloj con SOS y Captura</string>
     <string name="shortcut_sos_short">SOS</string>
     <string name="shortcut_sos_long">Emergencia SOS</string>
     <string name="shortcut_capture_short">Captura</string>

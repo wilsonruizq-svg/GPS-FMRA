@@ -1,32 +1,77 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- GF-77: dos iconos del tamaño de un acceso directo (sin letras). -->
+<!-- GF-77: un widget — fecha/hora grande a la izquierda, SOS + Captura a la derecha. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
-    android:layout_height="wrap_content"
-    android:gravity="center"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_background"
+    android:gravity="center_vertical"
     android:orientation="horizontal"
-    android:padding="2dp">
+    android:paddingStart="12dp"
+    android:paddingTop="8dp"
+    android:paddingEnd="8dp"
+    android:paddingBottom="8dp">
 
-    <ImageButton
-        android:id="@+id/btn_sos"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:layout_marginEnd="8dp"
-        android:background="@android:color/transparent"
-        android:contentDescription="@string/widget_sos"
-        android:padding="0dp"
-        android:scaleType="fitCenter"
-        android:src="@drawable/ic_widget_sos" />
+    <!-- Reloj / fecha (números grandes) -->
+    <LinearLayout
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_weight="1"
+        android:gravity="center_vertical|start"
+        android:orientation="vertical"
+        android:paddingEnd="8dp">
 
-    <ImageButton
-        android:id="@+id/btn_capture"
-        android:layout_width="48dp"
-        android:layout_height="48dp"
-        android:layout_marginStart="8dp"
-        android:background="@android:color/transparent"
-        android:contentDescription="@string/widget_capture"
-        android:padding="0dp"
-        android:scaleType="fitCenter"
-        android:src="@drawable/ic_widget_capture" />
+        <TextClock
+            android:id="@+id/widget_date"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:format12Hour="EEE, d MMM"
+            android:format24Hour="EEE, d MMM"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:textColor="#B3FFFFFF"
+            android:textSize="13sp"
+            android:textStyle="bold" />
+
+        <TextClock
+            android:id="@+id/widget_time"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:format12Hour="h:mm"
+            android:format24Hour="HH:mm"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:textColor="#FFFFFFFF"
+            android:textSize="40sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- Acciones -->
+    <LinearLayout
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:orientation="horizontal">
+
+        <ImageButton
+            android:id="@+id/btn_sos"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:layout_marginEnd="6dp"
+            android:background="@android:color/transparent"
+            android:contentDescription="@string/widget_sos"
+            android:padding="0dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_widget_sos" />
+
+        <ImageButton
+            android:id="@+id/btn_capture"
+            android:layout_width="52dp"
+            android:layout_height="52dp"
+            android:background="@android:color/transparent"
+            android:contentDescription="@string/widget_capture"
+            android:padding="0dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_widget_capture" />
+    </LinearLayout>
 </LinearLayout>
