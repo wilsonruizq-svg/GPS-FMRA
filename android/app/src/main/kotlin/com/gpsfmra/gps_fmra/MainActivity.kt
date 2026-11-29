@@ -90,6 +90,10 @@ class MainActivity : FlutterFragmentActivity() {
             DraftReminderNotifier.cancel(applicationContext)
             result.success(true)
           }
+          "moveTaskToBack" -> {
+            moveTaskToBack(true)
+            result.success(true)
+          }
           else -> result.notImplemented()
         }
       }

@@ -144,9 +144,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   Future<void> _handleCaptureShortcut() async {
     if (!mounted) return;
     try {
-      final result = await _capture.captureAndSaveDraft();
+      // Solo captura GPS + borrador. Editar después (en casa / al parar).
+      await _capture.captureAndSaveDraft();
       if (!mounted) return;
-      // Notificación inmediata (bandeja) — tocar abre edición.
       unawaited(
         QuickActionsBridge.instance.showDraftSavedNotification(
           title: AppStrings.quickCaptureNotifTitle,
@@ -154,19 +154,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         ),
       );
       GpsFmraApp.messengerKey.currentState?.showSnackBar(
-        SnackBar(
-          content: const Text(AppStrings.quickCaptureSaved),
-          action: SnackBarAction(
-            label: AppStrings.quickEditAction,
-            onPressed: () {
-              unawaited(_handleEditDraft(placeId: result.place.id, speak: false));
-            },
-          ),
-          duration: const Duration(seconds: 8),
+        const SnackBar(
+          content: Text(AppStrings.quickCaptureSaved),
+          duration: Duration(seconds: 3),
         ),
       );
-      // Abre edición al momento para no depender solo del recordatorio.
-      await _handleEditDraft(placeId: result.place.id, speak: false);
+      // Vuelve al escritorio para no distraer al conducir.
+      unawaited(QuickActionsBridge.instance.moveTaskToBack());
     } catch (e) {
       if (!mounted) return;
       final msg = e is StateError ? e.message : AppStrings.quickCaptureError;

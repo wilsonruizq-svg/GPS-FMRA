@@ -95,4 +95,14 @@ class QuickActionsBridge {
       debugPrint('QuickActionsBridge.cancelDraftNotification: $e');
     }
   }
+
+  /// Tras Captura en widget: regresa al escritorio (conducir sin distracción).
+  Future<void> moveTaskToBack() async {
+    if (kIsWeb) return;
+    try {
+      await _channel.invokeMethod<void>('moveTaskToBack');
+    } catch (e) {
+      debugPrint('QuickActionsBridge.moveTaskToBack: $e');
+    }
+  }
 }

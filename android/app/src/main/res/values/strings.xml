@@ -13,5 +13,5 @@
     <string name="draft_reminder_body">Tienes una ubicación por editar</string>
     <string name="draft_reminder_channel">Recordatorios de lugares</string>
     <string name="draft_saved_title">Ubicación guardada</string>
-    <string name="draft_saved_body">Toca para editar el nombre y el detalle</string>
+    <string name="draft_saved_body">Edítala cuando pares o llegues a casa</string>
 </resources>
