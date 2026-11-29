@@ -62,15 +62,15 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     gf77Diag('lifecycle $state');
-    // diagE: keep-alive GF-76 en resumed/hidden/paused, pero no en inactive.
+    // diagH: keep-alive GF-76 en resumed/inactive/hidden/paused (E + G).
     switch (state) {
       case AppLifecycleState.resumed:
         unawaited(ChatAlertService.instance.onForeground());
         LocationShareSession.instance.onAppResumed();
+      case AppLifecycleState.inactive:
       case AppLifecycleState.hidden:
       case AppLifecycleState.paused:
         LocationShareSession.instance.onAppBackgrounded();
-      case AppLifecycleState.inactive:
       case AppLifecycleState.detached:
         break;
     }

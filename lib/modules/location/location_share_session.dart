@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
@@ -171,9 +171,9 @@ class LocationShareSession {
     if (defaultTargetPlatform == TargetPlatform.android) {
       return AndroidSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 8,
+        distanceFilter: 0,
         intervalDuration: const Duration(seconds: 5),
-        maxUpdateAge: const Duration(seconds: 20),
+        maxUpdateAge: const Duration(seconds: 60),
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: LocationKeepAlive.fgsTitle,
           notificationText: LocationKeepAlive.fgsBody,
