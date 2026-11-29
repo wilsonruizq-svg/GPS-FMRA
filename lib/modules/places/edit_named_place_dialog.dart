@@ -7,7 +7,7 @@ import 'named_places_service.dart';
 
 /// Editar título/detalle de un lugar ya guardado.
 ///
-/// diagC: pantalla completa propia (`Navigator.push`) en lugar de diálogo,
+/// diagB: pantalla completa propia (`Navigator.push`) en lugar de diálogo,
 /// para aislar si el cierre del teclado depende del diálogo sobre el mapa.
 Future<NamedPlace?> showEditNamedPlaceDialog({
   required BuildContext context,
