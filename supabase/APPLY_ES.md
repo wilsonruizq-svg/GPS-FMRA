@@ -59,6 +59,10 @@ Las migraciones están en `supabase/migrations/`. **No incluyen secretos.**
       (**APPLY GF-76:** ventana historial **30 días** (720 h) en RPCs
       list_*_location_history; limit default 2000 / máx 5000.
       Éxito: `location_history_window_30d_ok = true`.)
+   11e. `supabase/migrations/20261128220000_location_history_group_scope.sql`
+      (**APPLY GF-76 OBLIGATORIO si historial se ve en todos los grupos:**
+      columna `group_id`, RPCs filtran por grupo, trigger por membresía.
+      Éxito: `location_history_group_scope_ok = true`.)
    12. `supabase/migrations/20261102273000_sos_acks.sql`
       (**APPLY para Aceptar grupal:** tabla `sos_acks` + RPC `ack_sos` /
       `list_sos_ack_progress`. El emisor ve pendientes; el SOS se resuelve

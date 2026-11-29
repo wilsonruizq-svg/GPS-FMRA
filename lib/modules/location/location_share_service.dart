@@ -266,13 +266,25 @@ class LocationShareService {
     }
 
     try {
-      await _sb.from('location_history').insert({
-        'user_id': _uid,
-        'lat': pos.latitude,
-        'lon': pos.longitude,
-        'accuracy_m': pos.accuracy.isFinite ? pos.accuracy : null,
-        'recorded_at': now.toIso8601String(),
-      });
+      // GF-76: una fila por grupo (no historial global cruzado).
+      final groupIds = await _activeMembershipGroupIds();
+      if (groupIds.isEmpty) return;
+      final accuracy =
+          pos.accuracy.isFinite ? pos.accuracy : null;
+      final recordedAt = now.toIso8601String();
+      final rows = groupIds
+          .map(
+            (gid) => {
+              'user_id': _uid,
+              'group_id': gid,
+              'lat': pos.latitude,
+              'lon': pos.longitude,
+              'accuracy_m': accuracy,
+              'recorded_at': recordedAt,
+            },
+          )
+          .toList();
+      await _sb.from('location_history').insert(rows);
       _rememberHistorySample(
         lat: pos.latitude,
         lon: pos.longitude,
@@ -385,18 +397,18 @@ class LocationShareService {
       final since = DateTime.now().toUtc().subtract(
             Duration(hours: hours.clamp(1, historyQueryHoursMax)),
           );
-      final rows = await _sb
+      var query = _sb
           .from('location_history')
           .select('id, user_id, lat, lon, accuracy_m, recorded_at')
           .eq('user_id', uid)
-          .gte('recorded_at', since.toIso8601String())
+          .gte('recorded_at', since.toIso8601String());
+      if (groupId.isNotEmpty) {
+        query = query.eq('group_id', groupId);
+      }
+      final rows = await query
           .order('recorded_at', ascending: false)
           .limit(limit.clamp(1, historyQueryLimitMax));
-      // groupId se valida en el caller (selector); RLS own-only basta.
-      // Si hace falta pertenencia, el RPC es el camino preferido.
-      final points = _mapHistoryRows(rows, onlyUserId: uid);
-      if (groupId.isEmpty) return points;
-      return points;
+      return _mapHistoryRows(rows, onlyUserId: uid);
     } catch (_) {
       return const [];
     }

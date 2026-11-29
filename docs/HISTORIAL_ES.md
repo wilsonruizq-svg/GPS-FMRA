@@ -26,6 +26,13 @@
 Consulta: **720 h (30 d)**, hasta 2000 filas (máx 5000). Sin job de purge
 (las filas no se borran solas).
 
+5. **GF-76 scope por grupo (APPLY OBLIGATORIO si sale en 2 grupos):**
+
+`supabase/migrations/20261128220000_location_history_group_scope.sql`
+
+Éxito: `location_history_group_scope_ok = true`.
+Cada punto tiene `group_id`; al ver Grupo A no salen puntos de Grupo B.
+
 ## App
 
 - Historial desde mapa/grupo (entrada discreta; no Ajustes — GF-38).
