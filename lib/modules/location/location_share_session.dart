@@ -161,7 +161,7 @@ class LocationShareSession {
     unawaited(_refreshAllGroupConsents());
 
     unawaited(
-      _ensureOsPermission().then((granted) {
+      _ensureOsPermission(allowPrompt: true).then((granted) {
         if (!granted || !_sessionActive) return;
         unawaited(LocationKeepAlive.startNativeKeepAlive());
         unawaited(LocationKeepAlive.maybeRequestBatteryExemptionOnce());
@@ -231,21 +231,17 @@ class LocationShareSession {
     );
   }
 
-  /// whileInUse o always. Si solo whileInUse, intenta upgrade a always
-  /// (requiere ACCESS_BACKGROUND_LOCATION en manifiesto).
-  Future<bool> _ensureOsPermission() async {
+  /// whileInUse o always (el FGS publica también con whileInUse).
+  ///
+  /// Solo [restartLoop] pide al SO, y solo si está denegado. Nunca se pide el
+  /// upgrade a «siempre»: el diálogo del sistema pausa la Activity, y
+  /// `restartLoop` ↔ `onAppResumed`/`onAppBackgrounded` lo repite en bucle
+  /// (mapa gris cada ~1 s, teclado cerrado).
+  Future<bool> _ensureOsPermission({bool allowPrompt = false}) async {
     var permission = await Geolocator.checkPermission();
-    if (permission == LocationPermission.denied) {
+    if (allowPrompt && permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
     }
-    if (permission == LocationPermission.whileInUse) {
-      // Segunda petición: en Android 10+ ofrece "Permitir todo el tiempo".
-      try {
-        permission = await Geolocator.requestPermission();
-      } catch (_) {}
-    }
-    // Producto: continuous background. whileInUse aún permite FGS, pero
-    // always es el objetivo; no bloqueamos publicación si solo whileInUse.
     return permission == LocationPermission.whileInUse ||
         permission == LocationPermission.always;
   }

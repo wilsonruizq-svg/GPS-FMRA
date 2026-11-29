@@ -19,6 +19,7 @@ class NamedPlaceFormResult {
     this.groupId,
     this.categoryId,
     this.photoJpeg,
+    this.removePhoto = false,
   });
 
   final String name;
@@ -27,6 +28,9 @@ class NamedPlaceFormResult {
   final String? groupId;
   final String? categoryId;
   final Uint8List? photoJpeg;
+
+  /// Edición: el usuario quitó la foto ya guardada (y no eligió otra).
+  final bool removePhoto;
 }
 
 Future<void> _waitFrames(int count) async {
@@ -61,6 +65,8 @@ Future<NamedPlaceFormResult?> showNamedPlaceFormDialog({
   bool? initialShareWithGroup,
   String title = AppStrings.mapSavePlaceTitle,
   bool showPhoto = true,
+  String? initialPhotoUrl,
+  String? coordinatesText,
 }) async {
   final service = places ?? NamedPlacesService();
   final nameText = initialName?.trim();
@@ -92,6 +98,11 @@ Future<NamedPlaceFormResult?> showNamedPlaceFormDialog({
   }
 
   Uint8List? photoBytes;
+  final existingPhotoUrl =
+      (initialPhotoUrl != null && initialPhotoUrl.trim().isNotEmpty)
+          ? initialPhotoUrl.trim()
+          : null;
+  var removeExistingPhoto = false;
   String? selectedCategoryId = initialCategoryId;
   List<PlaceCategory> categories = const [];
   var categoriesLoaded = false;
@@ -424,15 +435,28 @@ Future<NamedPlaceFormResult?> showNamedPlaceFormDialog({
                             color: AppColors.deepBlue,
                           ),
                     ),
-                    if (photoBytes != null) ...[
+                    if (photoBytes != null ||
+                        (existingPhotoUrl != null && !removeExistingPhoto)) ...[
                       const SizedBox(height: 6),
                       ClipRRect(
                         borderRadius: BorderRadius.circular(10),
-                        child: Image.memory(
-                          photoBytes!,
-                          height: 88,
-                          fit: BoxFit.cover,
-                        ),
+                        child: photoBytes != null
+                            ? Image.memory(
+                                photoBytes!,
+                                height: 88,
+                                fit: BoxFit.cover,
+                              )
+                            : Image.network(
+                                existingPhotoUrl!,
+                                height: 88,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, _, _) => const SizedBox(
+                                  height: 88,
+                                  child: Center(
+                                    child: Icon(Icons.broken_image_outlined),
+                                  ),
+                                ),
+                              ),
                       ),
                       Align(
                         alignment: Alignment.centerRight,
@@ -442,12 +466,26 @@ Future<NamedPlaceFormResult?> showNamedPlaceFormDialog({
                             padding: EdgeInsets.zero,
                             tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                           ),
-                          onPressed: () => setLocal(() => photoBytes = null),
+                          onPressed: () => setLocal(() {
+                            photoBytes = null;
+                            removeExistingPhoto = true;
+                          }),
                           child: const Text(AppStrings.mapSavePlacePhotoClear),
                         ),
                       ),
                     ] else
                       const SizedBox(height: 6),
+                    if (photoBytes != null ||
+                        (existingPhotoUrl != null && !removeExistingPhoto))
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(
+                          AppStrings.placeEditPhotoChange,
+                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                                color: AppColors.midBlue,
+                              ),
+                        ),
+                      ),
                     Row(
                       children: [
                         Expanded(
@@ -557,11 +595,13 @@ Future<NamedPlaceFormResult?> showNamedPlaceFormDialog({
                   ],
                   const SizedBox(height: 8),
                   DropdownButtonFormField<String?>(
+                    // Re-crear al terminar la carga: la categoría precargada
+                    // solo es válida cuando ya está entre los items.
                     key: ValueKey(
                       'cat-${shareWithGroup ? destinationGroup?.id : 'solo'}-'
-                      '${selectedCategoryId ?? 'none'}',
+                      '$categoriesLoaded-${selectedCategoryId ?? 'none'}',
                     ),
-                    initialValue: selectedCategoryId,
+                    initialValue: categoriesLoaded ? selectedCategoryId : null,
                     isDense: true,
                     decoration: fieldDecoration(
                       label: AppStrings.mapSavePlaceCategoryLabel,
@@ -608,6 +648,24 @@ Future<NamedPlaceFormResult?> showNamedPlaceFormDialog({
                     icon: Icons.create_new_folder_outlined,
                     label: AppStrings.mapSavePlaceCategoryNew,
                   ),
+                  if (coordinatesText != null &&
+                      coordinatesText.trim().isNotEmpty) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      AppStrings.placeEditCoordinates,
+                      style: Theme.of(ctx).textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.deepBlue,
+                          ),
+                    ),
+                    const SizedBox(height: 2),
+                    SelectableText(
+                      coordinatesText.trim(),
+                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                            color: AppColors.midBlue,
+                          ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -647,6 +705,8 @@ Future<NamedPlaceFormResult?> showNamedPlaceFormDialog({
   final name = nameController.text.trim();
   final description = descController.text.trim();
   final photoJpeg = photoBytes;
+  final wantRemovePhoto =
+      photoJpeg == null && existingPhotoUrl != null && removeExistingPhoto;
   final wantGroup = shareWithGroup;
   final groupIdForSave = shareWithGroup ? destinationGroup?.id : null;
   final categoryIdForSave = selectedCategoryId;
@@ -664,5 +724,6 @@ Future<NamedPlaceFormResult?> showNamedPlaceFormDialog({
     groupId: groupIdForSave,
     categoryId: categoryIdForSave,
     photoJpeg: photoJpeg,
+    removePhoto: wantRemovePhoto,
   );
 }

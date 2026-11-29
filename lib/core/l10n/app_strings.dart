@@ -137,6 +137,8 @@ abstract final class AppStrings {
   static const groupsPlacesEdit = 'Editar ubicación';
   static const placeEditTitle = 'Editar ubicación';
   static const placeEditSaved = 'Ubicación actualizada.';
+  static const placeEditCoordinates = 'Coordenadas';
+  static const placeEditPhotoChange = 'Cambiar foto';
   static const groupsPlacesShareError =
       'No se pudo compartir el lugar.';
   static const mapSavePlaceError =
@@ -357,7 +359,7 @@ abstract final class AppStrings {
   static const settingsSignOut = 'Cerrar sesión';
   static const settingsAbout = 'Acerca de GPS-FMRA';
   /// Debe coincidir con `version:` de pubspec (versionName). Acerca de lo lee aquí.
-  static const settingsVersionName = '1.2.4';
+  static const settingsVersionName = '1.2.6';
   static const settingsVersion = 'Versión $settingsVersionName — Fase 1';
   /// Prefijo ES para caducidad / fin demo bajo la versión (GF-73).
   static const settingsLicenseExpiresPrefix = 'Caduca:';

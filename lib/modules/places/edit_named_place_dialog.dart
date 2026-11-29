@@ -41,6 +41,11 @@ Future<NamedPlace?> showEditNamedPlaceDialog({
     initialShareWithGroup: place.isShared,
     title: AppStrings.placeEditTitle,
     showPhoto: true,
+    initialPhotoUrl: place.hasPhoto
+        ? service.publicPhotoUrl(place.photoPath, cacheBust: true)
+        : null,
+    coordinatesText: '${place.lat.toStringAsFixed(5)}, '
+        '${place.lon.toStringAsFixed(5)}',
   );
   if (form == null) return null;
 
@@ -67,6 +72,12 @@ Future<NamedPlace?> showEditNamedPlaceDialog({
   if (photo != null && photo.isNotEmpty) {
     try {
       updated = await service.attachPhoto(placeId: updated.id, jpegBytes: photo);
+    } catch (_) {
+      // Título/grupo ya guardados; foto opcional.
+    }
+  } else if (form.removePhoto && place.hasPhoto) {
+    try {
+      updated = await service.removePhoto(placeId: updated.id);
     } catch (_) {
       // Título/grupo ya guardados; foto opcional.
     }

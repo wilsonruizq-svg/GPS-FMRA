@@ -500,6 +500,42 @@ class NamedPlacesService {
     );
   }
 
+  /// Quita la foto de un lugar propio: columna `photo_path` y objeto en Storage.
+  Future<NamedPlace> removePhoto({required String placeId}) async {
+    final uid = _uid;
+    String? oldPath;
+    try {
+      final current = await _sb
+          .from('named_places')
+          .select('photo_path')
+          .eq('id', placeId)
+          .eq('owner_id', uid)
+          .limit(1);
+      if (current.isNotEmpty) {
+        oldPath = (Map<String, dynamic>.from(current.first as Map)['photo_path']
+                as String?)
+            ?.trim();
+      }
+    } catch (_) {}
+
+    final rows = await _sb
+        .from('named_places')
+        .update({'photo_path': null})
+        .eq('id', placeId)
+        .eq('owner_id', uid)
+        .select(_placeSelect)
+        .limit(1);
+    if (rows.isEmpty) {
+      throw StateError('No se pudo quitar la foto.');
+    }
+    if (oldPath != null && oldPath.isNotEmpty) {
+      try {
+        await _sb.storage.from(photoBucket).remove([oldPath]);
+      } catch (_) {}
+    }
+    return NamedPlace.fromMap(Map<String, dynamic>.from(rows.first as Map));
+  }
+
   /// Actualiza título/detalle (y opcionalmente categoría/grupo) de un lugar propio.
   Future<NamedPlace> update({
     required String id,
