@@ -101,6 +101,13 @@ class _MapShellScreenState extends State<MapShellScreen>
   final Map<String, Symbol> _figuresByUser = {};
   final Map<String, Circle> _accuracyByUser = {};
   final Map<String, Symbol> _labelsByUser = {};
+  /// Última geometría/radio aplicada a MapLibre (evita updateSymbol en cada tick).
+  final Map<String, LatLng> _lastFigureGeom = {};
+  final Map<String, LatLng> _lastLabelGeom = {};
+  final Map<String, LatLng> _lastAccuracyGeom = {};
+  final Map<String, double> _lastAccuracyRadius = {};
+  final Map<String, String> _lastLabelText = {};
+  final Map<String, String> _lastFigureIcon = {};
   final Set<String> _registeredPersonImages = {};
   final Map<String, Circle> _placeCirclesById = {};
   final Map<String, Symbol> _placeLabelsById = {};
@@ -255,11 +262,30 @@ class _MapShellScreenState extends State<MapShellScreen>
       speedAccuracy: 0,
       isMocked: false,
     );
-    setState(() {
+    // Solo MapLibre: setState cada 2s reconstruye el mapa y titila los pines.
+    _applyLocationsMapOnly(() {
       _locationsByUser = Map<String, MemberLocation>.from(_locationsByUser)
         ..[uid] = loc;
     });
+  }
+
+  /// Mutaciones de ubicación → marcadores MapLibre sin rebuild Flutter
+  /// (salvo si aparece/desaparece un uid, para el label de la lista).
+  void _applyLocationsMapOnly(void Function() mutate) {
+    final before = _locationsByUser.keys.map(_normUid).toSet();
+    mutate();
+    final after = _locationsByUser.keys.map(_normUid).toSet();
+    final keysChanged =
+        before.length != after.length || !before.containsAll(after);
+    if (keysChanged && mounted) {
+      setState(() {});
+    }
     unawaited(_syncMarkers());
+  }
+
+  static bool _nearLatLng(LatLng a, LatLng b, {double eps = 1e-6}) {
+    return (a.latitude - b.latitude).abs() < eps &&
+        (a.longitude - b.longitude).abs() < eps;
   }
 
   void _syncShareSessionGroup() {
@@ -1111,24 +1137,22 @@ class _MapShellScreenState extends State<MapShellScreen>
                 loc.recordedAt.isBefore(existing.recordedAt)) {
               return;
             }
-            setState(() {
+            _applyLocationsMapOnly(() {
               _locationsByUser = Map<String, MemberLocation>.from(
                 _locationsByUser,
               )..[uid] = loc;
             });
-            unawaited(_syncMarkers());
           },
           onDelete: (userId) {
             if (!mounted) return;
             final uid = _normUid(userId);
             // No borrar el pin propio local por un DELETE remoto obsoleto.
             if (uid == _myUid && _lastAcceptedFix != null) return;
-            setState(() {
+            _applyLocationsMapOnly(() {
               _locationsByUser = Map<String, MemberLocation>.from(
                 _locationsByUser,
               )..remove(uid);
             });
-            unawaited(_syncMarkers());
           },
         );
       } catch (_) {
@@ -1435,10 +1459,8 @@ class _MapShellScreenState extends State<MapShellScreen>
     try {
       final locations = await _fetchLocationsMap(_members, groupId: gid);
       if (!mounted) return;
-      // GF-74: reconciliar (no solo merge) para que el pin ajeno avance sin
-      // tener que volver a tocar el dropdown del grupo.
-      setState(() => _reconcileGroupLocations(locations));
-      await _syncMarkers();
+      // GF-74: reconciliar sin setState periódico (titileo MapLibre).
+      _applyLocationsMapOnly(() => _reconcileGroupLocations(locations));
     } catch (_) {
       // Silencioso en poll.
     }
@@ -1527,6 +1549,12 @@ class _MapShellScreenState extends State<MapShellScreen>
         final figure = _figuresByUser.remove(id);
         final accuracy = _accuracyByUser.remove(id);
         final label = _labelsByUser.remove(id);
+        _lastFigureGeom.remove(id);
+        _lastLabelGeom.remove(id);
+        _lastAccuracyGeom.remove(id);
+        _lastAccuracyRadius.remove(id);
+        _lastLabelText.remove(id);
+        _lastFigureIcon.remove(id);
         if (figure != null) {
           try {
             await controller.removeSymbol(figure);
@@ -1588,18 +1616,30 @@ class _MapShellScreenState extends State<MapShellScreen>
               ),
             );
             _accuracyByUser[userId] = halo;
+            _lastAccuracyGeom[userId] = realGeometry;
+            _lastAccuracyRadius[userId] = accRadius;
           } catch (_) {}
         } else {
-          try {
-            await controller.updateCircle(
-              existingAccuracy,
-              CircleOptions(
-                geometry: realGeometry,
-                circleRadius: accRadius,
-                circleColor: color,
-              ),
-            );
-          } catch (_) {}
+          final prevGeom = _lastAccuracyGeom[userId];
+          final prevR = _lastAccuracyRadius[userId];
+          final geomSame =
+              prevGeom != null && _nearLatLng(prevGeom, realGeometry);
+          final radiusSame =
+              prevR != null && (prevR - accRadius).abs() < 0.75;
+          if (!geomSame || !radiusSame) {
+            try {
+              await controller.updateCircle(
+                existingAccuracy,
+                CircleOptions(
+                  geometry: realGeometry,
+                  circleRadius: accRadius,
+                  circleColor: color,
+                ),
+              );
+              _lastAccuracyGeom[userId] = realGeometry;
+              _lastAccuracyRadius[userId] = accRadius;
+            } catch (_) {}
+          }
         }
 
         final existingFigure = _figuresByUser[userId];
@@ -1615,18 +1655,29 @@ class _MapShellScreenState extends State<MapShellScreen>
               ),
             );
             _figuresByUser[userId] = figure;
+            _lastFigureGeom[userId] = pinGeometry;
+            _lastFigureIcon[userId] = iconName;
           } catch (_) {}
         } else {
-          try {
-            await controller.updateSymbol(
-              existingFigure,
-              SymbolOptions(
-                geometry: pinGeometry,
-                iconImage: iconName,
-                iconSize: PersonMarkerBitmaps.mapIconSize,
-              ),
-            );
-          } catch (_) {}
+          final prevGeom = _lastFigureGeom[userId];
+          final prevIcon = _lastFigureIcon[userId];
+          final geomSame =
+              prevGeom != null && _nearLatLng(prevGeom, pinGeometry);
+          final iconSame = prevIcon == iconName;
+          if (!geomSame || !iconSame) {
+            try {
+              await controller.updateSymbol(
+                existingFigure,
+                SymbolOptions(
+                  geometry: pinGeometry,
+                  iconImage: iconName,
+                  iconSize: PersonMarkerBitmaps.mapIconSize,
+                ),
+              );
+              _lastFigureGeom[userId] = pinGeometry;
+              _lastFigureIcon[userId] = iconName;
+            } catch (_) {}
+          }
         }
 
         final existingLabel = _labelsByUser[userId];
@@ -1645,14 +1696,25 @@ class _MapShellScreenState extends State<MapShellScreen>
               ),
             );
             _labelsByUser[userId] = symbol;
+            _lastLabelGeom[userId] = pinGeometry;
+            _lastLabelText[userId] = label;
           } catch (_) {}
         } else {
-          try {
-            await controller.updateSymbol(
-              existingLabel,
-              SymbolOptions(geometry: pinGeometry, textField: label),
-            );
-          } catch (_) {}
+          final prevGeom = _lastLabelGeom[userId];
+          final prevText = _lastLabelText[userId];
+          final geomSame =
+              prevGeom != null && _nearLatLng(prevGeom, pinGeometry);
+          final textSame = prevText == label;
+          if (!geomSame || !textSame) {
+            try {
+              await controller.updateSymbol(
+                existingLabel,
+                SymbolOptions(geometry: pinGeometry, textField: label),
+              );
+              _lastLabelGeom[userId] = pinGeometry;
+              _lastLabelText[userId] = label;
+            } catch (_) {}
+          }
         }
       }
 

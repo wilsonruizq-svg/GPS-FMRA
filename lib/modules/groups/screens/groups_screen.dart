@@ -365,6 +365,7 @@ class _GroupsScreenState extends State<GroupsScreen> {
       context: context,
       place: place,
       places: _places,
+      groups: _groups,
     );
     if (!mounted) return;
     if (updated != null) {
