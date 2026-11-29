@@ -78,6 +78,18 @@ class MainActivity : FlutterFragmentActivity() {
             speakNow(text)
             result.success(true)
           }
+          "showDraftSavedNotification" -> {
+            val title = call.argument<String>("title")
+              ?: getString(R.string.draft_saved_title)
+            val body = call.argument<String>("body")
+              ?: getString(R.string.draft_saved_body)
+            DraftReminderNotifier.show(applicationContext, title, body)
+            result.success(true)
+          }
+          "cancelDraftNotification" -> {
+            DraftReminderNotifier.cancel(applicationContext)
+            result.success(true)
+          }
           else -> result.notImplemented()
         }
       }

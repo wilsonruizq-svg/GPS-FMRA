@@ -144,11 +144,29 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   Future<void> _handleCaptureShortcut() async {
     if (!mounted) return;
     try {
-      await _capture.captureAndSaveDraft();
+      final result = await _capture.captureAndSaveDraft();
       if (!mounted) return;
-      GpsFmraApp.messengerKey.currentState?.showSnackBar(
-        const SnackBar(content: Text(AppStrings.quickCaptureSaved)),
+      // Notificación inmediata (bandeja) — tocar abre edición.
+      unawaited(
+        QuickActionsBridge.instance.showDraftSavedNotification(
+          title: AppStrings.quickCaptureNotifTitle,
+          body: AppStrings.quickCaptureNotifBody,
+        ),
       );
+      GpsFmraApp.messengerKey.currentState?.showSnackBar(
+        SnackBar(
+          content: const Text(AppStrings.quickCaptureSaved),
+          action: SnackBarAction(
+            label: AppStrings.quickEditAction,
+            onPressed: () {
+              unawaited(_handleEditDraft(placeId: result.place.id, speak: false));
+            },
+          ),
+          duration: const Duration(seconds: 8),
+        ),
+      );
+      // Abre edición al momento para no depender solo del recordatorio.
+      await _handleEditDraft(placeId: result.place.id, speak: false);
     } catch (e) {
       if (!mounted) return;
       final msg = e is StateError ? e.message : AppStrings.quickCaptureError;
@@ -158,13 +176,18 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _handleEditDraft({String? placeId}) async {
+  Future<void> _handleEditDraft({
+    String? placeId,
+    bool speak = true,
+  }) async {
     if (!mounted) return;
-    unawaited(
-      QuickActionsBridge.instance.speakDraftReminder(
-        text: AppStrings.quickDraftReminderSpeak,
-      ),
-    );
+    if (speak) {
+      unawaited(
+        QuickActionsBridge.instance.speakDraftReminder(
+          text: AppStrings.quickDraftReminderSpeak,
+        ),
+      );
+    }
 
     NamedPlace? place;
     final explicit = placeId?.trim();
@@ -196,6 +219,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     );
     if (!mounted) return;
     if (updated != null) {
+      unawaited(QuickActionsBridge.instance.cancelDraftNotification());
       GpsFmraApp.messengerKey.currentState?.showSnackBar(
         const SnackBar(content: Text(AppStrings.mapSavePlaceSaved)),
       );

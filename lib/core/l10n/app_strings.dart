@@ -353,7 +353,7 @@ abstract final class AppStrings {
   static const settingsProfileTap = 'Editar nombre, teléfono y foto';
   static const settingsSignOut = 'Cerrar sesión';
   static const settingsAbout = 'Acerca de GPS-FMRA';
-  static const settingsVersion = 'Versión 1.2.0 — Fase 1';
+  static const settingsVersion = 'Versión 1.2.1 — Fase 1';
   /// Prefijo ES para caducidad / fin demo bajo la versión (GF-73).
   static const settingsLicenseExpiresPrefix = 'Caduca:';
   static const settingsLicenseNoExpiry = 'Sin caducidad';
@@ -474,10 +474,15 @@ abstract final class AppStrings {
   static const quickWidgetSos = 'SOS';
   static const quickWidgetCapture = 'Captura';
   static const quickCaptureSaved =
-      'Ubicación guardada. Podrás editarla en casa.';
+      'Ubicación guardada. Completa el nombre y el detalle.';
+  static const quickCaptureNotifTitle = 'Ubicación guardada';
+  static const quickCaptureNotifBody =
+      'Toca para editar el nombre y el detalle';
   static const quickCaptureError =
       'No se pudo capturar la ubicación. Revisa GPS y permisos.';
   static const quickEditPlaceTitle = 'Editar ubicación';
+  static const quickEditAction = 'Editar';
+  static const quickEditPendingBadge = 'Por editar';
   static const quickEditDraftEmpty =
       'No hay capturas pendientes por editar.';
   static const quickDraftReminderSpeak = 'Tienes una ubicación por editar';

@@ -123,6 +123,8 @@ Future<NamedPlace?> showEditNamedPlaceDialog({
                           if (!(await pendingStore.hasPending)) {
                             await QuickActionsBridge.instance
                                 .cancelDraftReminder();
+                            await QuickActionsBridge.instance
+                                .cancelDraftNotification();
                           }
                           if (ctx.mounted) Navigator.pop(ctx, updated);
                         } catch (e) {

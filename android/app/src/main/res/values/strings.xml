@@ -12,4 +12,6 @@
     <string name="draft_reminder_title">Ubicación pendiente</string>
     <string name="draft_reminder_body">Tienes una ubicación por editar</string>
     <string name="draft_reminder_channel">Recordatorios de lugares</string>
+    <string name="draft_saved_title">Ubicación guardada</string>
+    <string name="draft_saved_body">Toca para editar el nombre y el detalle</string>
 </resources>
