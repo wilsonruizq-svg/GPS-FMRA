@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/diag/gf77_diag.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import 'named_places_service.dart';
@@ -25,6 +26,9 @@ Future<NamedPlace?> showEditNamedPlaceDialog({
     builder: (ctx) {
       return StatefulBuilder(
         builder: (ctx, setLocal) {
+          gf77Diag(
+            'editDialog build imeBottom=${MediaQuery.viewInsetsOf(ctx).bottom}',
+          );
           final scheme = Theme.of(ctx).colorScheme;
           final fieldRadius = BorderRadius.circular(14);
           final pillShape = RoundedRectangleBorder(

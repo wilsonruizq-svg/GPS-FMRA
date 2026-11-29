@@ -3,6 +3,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 
+import '../../core/diag/gf77_diag.dart';
 import '../../core/supabase/supabase_bootstrap.dart';
 import 'location_fix_filter.dart';
 import 'location_keep_alive.dart';
@@ -236,13 +237,18 @@ class LocationShareSession {
   Future<bool> _ensureOsPermission() async {
     var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
+      gf77Diag('session requestPermission (from=denied)');
       permission = await Geolocator.requestPermission();
     }
     if (permission == LocationPermission.whileInUse) {
       // Segunda petición: en Android 10+ ofrece "Permitir todo el tiempo".
+      gf77Diag('session requestPermission (from=whileInUse, upgrade always)');
       try {
         permission = await Geolocator.requestPermission();
-      } catch (_) {}
+      } catch (e) {
+        gf77Diag('session requestPermission error $e');
+      }
+      gf77Diag('session requestPermission result=$permission');
     }
     // Producto: continuous background. whileInUse aún permite FGS, pero
     // always es el objetivo; no bloqueamos publicación si solo whileInUse.

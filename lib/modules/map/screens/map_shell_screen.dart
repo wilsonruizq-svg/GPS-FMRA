@@ -13,6 +13,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../../../app.dart';
 import '../../../core/config/env.dart';
+import '../../../core/diag/gf77_diag.dart';
 import '../../../core/l10n/app_strings.dart';
 import '../../../core/supabase/supabase_bootstrap.dart';
 import '../../../core/theme/app_theme.dart';
@@ -138,6 +139,7 @@ class _MapShellScreenState extends State<MapShellScreen>
   @override
   void initState() {
     super.initState();
+    gf77Diag('MapShell initState');
     WidgetsBinding.instance.addObserver(this);
     _selfFixListener = _onShareSessionSelfFix;
     LocationShareSession.instance.selfFix.addListener(_selfFixListener!);
@@ -156,6 +158,7 @@ class _MapShellScreenState extends State<MapShellScreen>
 
   @override
   void dispose() {
+    gf77Diag('MapShell dispose');
     WidgetsBinding.instance.removeObserver(this);
     _highlightClearTimer?.cancel();
     final listener = _selfFixListener;
@@ -573,6 +576,7 @@ class _MapShellScreenState extends State<MapShellScreen>
   }
 
   void _onMapCreated(MapLibreMapController controller) {
+    gf77Diag('MapLibre onMapCreated (platform view nuevo)');
     _mapController = controller;
     controller.onSymbolTapped.add((symbol) {
       unawaited(_onMemberMapSymbolTapped(symbol));
@@ -800,6 +804,7 @@ class _MapShellScreenState extends State<MapShellScreen>
     var permission = await Geolocator.checkPermission();
     // Solo pedir diálogo OS ante acción explícita del usuario (FAB / guardar).
     if (permission == LocationPermission.denied && requestIfNeeded) {
+      gf77Diag('map requestPermission (from=$permission)');
       permission = await Geolocator.requestPermission();
     }
     final granted =
