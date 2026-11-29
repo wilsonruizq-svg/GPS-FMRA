@@ -9,8 +9,8 @@ class LocationFixFilter {
     this.coldStartMaxAccuracyM = 150,
     this.maxJumpM = 250,
     this.jumpWindow = const Duration(seconds: 45),
-    this.minPublishInterval = const Duration(seconds: 2),
-    this.maxPublishInterval = const Duration(seconds: 2),
+    this.minPublishInterval = const Duration(seconds: 4),
+    this.maxPublishInterval = const Duration(seconds: 4),
     this.minMoveMeters = 8,
   });
 

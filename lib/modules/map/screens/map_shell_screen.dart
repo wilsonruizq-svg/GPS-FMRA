@@ -63,7 +63,7 @@ class _MapShellScreenState extends State<MapShellScreen>
 
   /// GF-74: poll corto para pines ajenos si Realtime falla o RLS tarda.
   /// (El dropdown solo hace fetch al cambiar; sin esto el pin queda stale.)
-  static const _pollInterval = Duration(seconds: 2);
+  static const _pollInterval = Duration(seconds: 4);
   static const _sosPollInterval = Duration(seconds: 5);
 
   final _groups = GroupsService();
