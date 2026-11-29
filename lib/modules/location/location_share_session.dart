@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
@@ -22,7 +22,7 @@ class LocationShareSession {
 
   static final LocationShareSession instance = LocationShareSession._();
 
-  static const _publishHeartbeat = Duration(seconds: 8);
+  static const _publishHeartbeat = Duration(seconds: 4);
   /// GF-74: cache corto; el timer de consents cubre Grupo W aunque el
   /// dropdown del mapa se quede en el grupo creado (Grupo M).
   static const _consentCacheTtl = Duration(seconds: 20);
@@ -164,7 +164,7 @@ class LocationShareSession {
       return AndroidSettings(
         accuracy: LocationAccuracy.high,
         distanceFilter: 8,
-        intervalDuration: const Duration(seconds: 5),
+        intervalDuration: const Duration(seconds: 4),
         maxUpdateAge: const Duration(seconds: 20),
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: LocationKeepAlive.fgsTitle,
