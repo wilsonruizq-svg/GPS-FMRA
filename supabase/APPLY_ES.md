@@ -50,6 +50,11 @@ Las migraciones están en `supabase/migrations/`. **No incluyen secretos.**
       (**APPLY OBLIGATORIO si el historial muestra puntos del admin en
       todos los teléfonos:** RLS SELECT = `user_id = auth.uid()` + RPC
       filtra solo el caller. Éxito: `history_own_only_ok = true`.)
+   11c. `supabase/migrations/20261128200000_location_history_from_updates.sql`
+      (**APPLY GF-76:** trigger que muestrea `location_history` desde
+      upserts de `location_updates` (throttle 5 min / ≥50 m + dedupe).
+      Éxito: `location_history_from_updates_ok = true` y
+      `history_sample_trigger_ok = true`.)
    12. `supabase/migrations/20261102273000_sos_acks.sql`
       (**APPLY para Aceptar grupal:** tabla `sos_acks` + RPC `ack_sos` /
       `list_sos_ack_progress`. El emisor ve pendientes; el SOS se resuelve

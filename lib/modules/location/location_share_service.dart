@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -85,10 +86,12 @@ class LocationShareService {
 
   SupabaseClient get _sb => _client ?? supabase;
 
-  /// GF-18: historial máx. 1 punto / 5 min (sesión).
+  /// GF-18/GF-76: historial — intervalo base 5 min; movimiento grande antes.
   static const historyMinInterval = Duration(minutes: 5);
-  /// ~5–6 m en ecuador; evita spam si el GPS no se mueve.
-  static const historyCoordEpsilonDeg = 0.00005;
+  /// Tras el intervalo, omitir si casi no se movió (~8 m).
+  static const historyStaticMaxMeters = 8.0;
+  /// Dentro del intervalo: igual grabar si viajó ≥ esto (trayecto).
+  static const historySignificantMoveMeters = 50.0;
 
   static DateTime? _lastHistoryAtUtc;
   static double? _lastHistoryLat;
@@ -100,7 +103,22 @@ class LocationShareService {
     return id;
   }
 
-  /// true si conviene append a `location_history` (intervalo + dedupe coords).
+  /// Distancia aproximada en metros (haversine).
+  static double historyDistanceMeters({
+    required double lat1,
+    required double lon1,
+    required double lat2,
+    required double lon2,
+  }) {
+    return Geolocator.distanceBetween(lat1, lon1, lat2, lon2);
+  }
+
+  /// true si conviene append a `location_history`.
+  ///
+  /// Reglas GF-76:
+  /// - Primer punto de sesión → sí.
+  /// - Movimiento ≥ [historySignificantMoveMeters] → sí (aunque < 5 min).
+  /// - Tras ≥ 5 min → sí solo si se movió > [historyStaticMaxMeters].
   static bool shouldAppendHistorySample({
     required double lat,
     required double lon,
@@ -108,19 +126,42 @@ class LocationShareService {
   }) {
     final now = nowUtc ?? DateTime.now().toUtc();
     final lastAt = _lastHistoryAtUtc;
-    if (lastAt != null && now.difference(lastAt) < historyMinInterval) {
-      return false;
-    }
     final lastLat = _lastHistoryLat;
     final lastLon = _lastHistoryLon;
-    if (lastLat != null && lastLon != null) {
-      final dLat = (lat - lastLat).abs();
-      final dLon = (lon - lastLon).abs();
-      if (dLat < historyCoordEpsilonDeg && dLon < historyCoordEpsilonDeg) {
-        return false;
-      }
+    if (lastAt == null || lastLat == null || lastLon == null) {
+      return true;
     }
-    return true;
+    final meters = historyDistanceMeters(
+      lat1: lastLat,
+      lon1: lastLon,
+      lat2: lat,
+      lon2: lon,
+    );
+    if (meters >= historySignificantMoveMeters) {
+      return true;
+    }
+    if (now.difference(lastAt) < historyMinInterval) {
+      return false;
+    }
+    return meters > historyStaticMaxMeters;
+  }
+
+  /// Solo tests: limpia el throttle en memoria de la sesión.
+  @visibleForTesting
+  static void resetHistorySampleMemoryForTest() {
+    _lastHistoryAtUtc = null;
+    _lastHistoryLat = null;
+    _lastHistoryLon = null;
+  }
+
+  /// Solo tests: fija el último punto de historial en memoria.
+  @visibleForTesting
+  static void rememberHistorySampleForTest({
+    required double lat,
+    required double lon,
+    required DateTime atUtc,
+  }) {
+    _rememberHistorySample(lat: lat, lon: lon, atUtc: atUtc);
   }
 
   static void _rememberHistorySample({
