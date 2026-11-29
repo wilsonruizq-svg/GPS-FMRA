@@ -7,6 +7,7 @@ import '../../../core/l10n/app_strings.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../chat/chat_alert_service.dart';
 import '../../chat/widgets/chat_unread_badge.dart';
+import '../../places/edit_named_place_dialog.dart';
 import '../../places/named_places_service.dart';
 import '../../places/whatsapp_share.dart';
 import '../groups_service.dart';
@@ -359,6 +360,21 @@ class _GroupsScreenState extends State<GroupsScreen> {
     await _refresh();
   }
 
+  Future<void> _editPlace(NamedPlace place) async {
+    final updated = await showEditNamedPlaceDialog(
+      context: context,
+      place: place,
+      places: _places,
+    );
+    if (!mounted) return;
+    if (updated != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text(AppStrings.placeEditSaved)),
+      );
+      await _loadSharedPlaces(_groups);
+    }
+  }
+
   Future<void> _sharePlace(NamedPlace place) async {
     Uint8List? photo;
     if (place.hasPhoto) {
@@ -701,6 +717,17 @@ class _GroupsScreenState extends State<GroupsScreen> {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
+                            IconButton(
+                              tooltip: AppStrings.groupsPlacesEdit,
+                              icon: const Icon(Icons.edit_outlined),
+                              padding: EdgeInsets.zero,
+                              visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints(
+                                minWidth: 40,
+                                minHeight: 32,
+                              ),
+                              onPressed: () => unawaited(_editPlace(p)),
+                            ),
                             IconButton(
                               tooltip: AppStrings.groupsPlacesShare,
                               icon: const Icon(Icons.share_outlined),

@@ -134,6 +134,9 @@ abstract final class AppStrings {
   static const mapSavePlaceWhatsAppError =
       'No se pudo abrir la hoja de compartir.';
   static const groupsPlacesShare = 'Compartir lugar';
+  static const groupsPlacesEdit = 'Editar ubicación';
+  static const placeEditTitle = 'Editar ubicación';
+  static const placeEditSaved = 'Ubicación actualizada.';
   static const groupsPlacesShareError =
       'No se pudo compartir el lugar.';
   static const mapSavePlaceError =
@@ -353,7 +356,7 @@ abstract final class AppStrings {
   static const settingsProfileTap = 'Editar nombre, teléfono y foto';
   static const settingsSignOut = 'Cerrar sesión';
   static const settingsAbout = 'Acerca de GPS-FMRA';
-  static const settingsVersion = 'Versión 1.2.11 — Fase 1';
+  static const settingsVersion = 'Versión 1.2.6-diagA — diagnóstico';
   /// Prefijo ES para caducidad / fin demo bajo la versión (GF-73).
   static const settingsLicenseExpiresPrefix = 'Caduca:';
   static const settingsLicenseNoExpiry = 'Sin caducidad';

@@ -500,6 +500,58 @@ class NamedPlacesService {
     );
   }
 
+  /// Actualiza título/detalle (y opcionalmente categoría/grupo) de un lugar propio.
+  Future<NamedPlace> update({
+    required String id,
+    required String name,
+    String? description,
+    String? categoryId,
+    String? groupId,
+    bool clearGroup = false,
+  }) async {
+    final uid = _uid;
+    final placeId = id.trim();
+    final trimmed = name.trim();
+    if (placeId.isEmpty) {
+      throw ArgumentError('id vacío');
+    }
+    if (trimmed.isEmpty) {
+      throw ArgumentError('El nombre del lugar no puede estar vacío.');
+    }
+    if (trimmed.length > 80) {
+      throw ArgumentError('El nombre es demasiado largo (máx. 80).');
+    }
+    final desc = description?.trim();
+    if (desc != null && desc.length > 280) {
+      throw ArgumentError('La descripción es demasiado larga (máx. 280).');
+    }
+    final cat = categoryId?.trim();
+    final gid = groupId?.trim();
+
+    final payload = <String, dynamic>{
+      'name': trimmed,
+      'description': (desc != null && desc.isNotEmpty) ? desc : null,
+      'category_id': (cat != null && cat.isNotEmpty) ? cat : null,
+    };
+    if (clearGroup) {
+      payload['group_id'] = null;
+    } else if (gid != null && gid.isNotEmpty) {
+      payload['group_id'] = gid;
+    }
+
+    final rows = await _sb
+        .from('named_places')
+        .update(payload)
+        .eq('id', placeId)
+        .eq('owner_id', uid)
+        .select(_placeSelect)
+        .limit(1);
+    if (rows.isEmpty) {
+      throw StateError('No se pudo actualizar el lugar.');
+    }
+    return NamedPlace.fromMap(Map<String, dynamic>.from(rows.first as Map));
+  }
+
   Future<void> delete(String id) async {
     final uid = _uid;
     try {
