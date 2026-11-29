@@ -144,23 +144,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   Future<void> _handleCaptureShortcut() async {
     if (!mounted) return;
     try {
-      // Solo captura GPS + borrador. Editar después (en casa / al parar).
       await _capture.captureAndSaveDraft();
       if (!mounted) return;
-      unawaited(
-        QuickActionsBridge.instance.showDraftSavedNotification(
-          title: AppStrings.quickCaptureNotifTitle,
-          body: AppStrings.quickCaptureNotifBody,
-        ),
-      );
       GpsFmraApp.messengerKey.currentState?.showSnackBar(
-        const SnackBar(
-          content: Text(AppStrings.quickCaptureSaved),
-          duration: Duration(seconds: 3),
-        ),
+        const SnackBar(content: Text(AppStrings.quickCaptureSaved)),
       );
-      // Vuelve al escritorio para no distraer al conducir.
-      unawaited(QuickActionsBridge.instance.moveTaskToBack());
     } catch (e) {
       if (!mounted) return;
       final msg = e is StateError ? e.message : AppStrings.quickCaptureError;
@@ -170,18 +158,13 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
   }
 
-  Future<void> _handleEditDraft({
-    String? placeId,
-    bool speak = true,
-  }) async {
+  Future<void> _handleEditDraft({String? placeId}) async {
     if (!mounted) return;
-    if (speak) {
-      unawaited(
-        QuickActionsBridge.instance.speakDraftReminder(
-          text: AppStrings.quickDraftReminderSpeak,
-        ),
-      );
-    }
+    unawaited(
+      QuickActionsBridge.instance.speakDraftReminder(
+        text: AppStrings.quickDraftReminderSpeak,
+      ),
+    );
 
     NamedPlace? place;
     final explicit = placeId?.trim();
@@ -213,7 +196,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     );
     if (!mounted) return;
     if (updated != null) {
-      unawaited(QuickActionsBridge.instance.cancelDraftNotification());
       GpsFmraApp.messengerKey.currentState?.showSnackBar(
         const SnackBar(content: Text(AppStrings.mapSavePlaceSaved)),
       );

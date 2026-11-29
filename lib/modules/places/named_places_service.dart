@@ -517,14 +517,11 @@ class NamedPlacesService {
     }
   }
 
-  /// Actualiza nombre/detalle/categoría de un lugar propio (p. ej. captura).
+  /// Actualiza nombre/detalle de un lugar propio (p. ej. captura rápida).
   Future<NamedPlace> update({
     required String id,
     required String name,
     String? description,
-    String? categoryId,
-    String? groupId,
-    bool clearGroup = false,
     bool clearPendingEdit = false,
   }) async {
     final uid = _uid;
@@ -550,19 +547,11 @@ class NamedPlacesService {
     if (desc != null && desc.length > 280) {
       throw ArgumentError('La descripción es demasiado larga (máx. 280).');
     }
-    final cat = categoryId?.trim();
-    final gid = groupId?.trim();
 
     final payload = <String, dynamic>{
       'name': trimmed,
       'description': (desc != null && desc.isNotEmpty) ? desc : null,
-      'category_id': (cat != null && cat.isNotEmpty) ? cat : null,
     };
-    if (clearGroup) {
-      payload['group_id'] = null;
-    } else if (gid != null && gid.isNotEmpty) {
-      payload['group_id'] = gid;
-    }
 
     final rows = await _sb
         .from('named_places')

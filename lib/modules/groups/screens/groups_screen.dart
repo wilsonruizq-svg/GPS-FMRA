@@ -7,10 +7,8 @@ import '../../../core/l10n/app_strings.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../chat/chat_alert_service.dart';
 import '../../chat/widgets/chat_unread_badge.dart';
-import '../../places/edit_named_place_dialog.dart';
 import '../../places/named_places_service.dart';
 import '../../places/whatsapp_share.dart';
-import '../../quick_actions/pending_edit_store.dart';
 import '../groups_service.dart';
 import 'accept_invite_screen.dart';
 import 'group_detail_screen.dart';
@@ -386,25 +384,6 @@ class _GroupsScreenState extends State<GroupsScreen> {
     }
   }
 
-  Future<void> _editPlace(NamedPlace place) async {
-    final updated = await showEditNamedPlaceDialog(
-      context: context,
-      place: place,
-      places: _places,
-    );
-    if (!mounted) return;
-    if (updated != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text(AppStrings.mapSavePlaceSaved)),
-      );
-      await _loadSharedPlaces(_groups);
-    }
-  }
-
-  String _placeDescriptionLabel(NamedPlace place) {
-    return PendingEditStore.stripMarker(place.description);
-  }
-
   Future<void> _deletePlace(NamedPlace place) async {
     final ok = await showDialog<bool>(
       context: context,
@@ -683,29 +662,16 @@ class _GroupsScreenState extends State<GroupsScreen> {
                                 ),
                               ),
                             ),
-                            if (_placeDescriptionLabel(p).isNotEmpty) ...[
+                            if ((p.description ?? '').trim().isNotEmpty) ...[
                               const SizedBox(height: 2),
                               Text(
-                                _placeDescriptionLabel(p),
+                                p.description!.trim(),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: Theme.of(context)
                                     .textTheme
                                     .bodyMedium
                                     ?.copyWith(color: AppColors.midBlue),
-                              ),
-                            ],
-                            if (PendingEditStore.looksPending(p.description)) ...[
-                              const SizedBox(height: 2),
-                              Text(
-                                AppStrings.quickEditPendingBadge,
-                                style: Theme.of(context)
-                                    .textTheme
-                                    .labelSmall
-                                    ?.copyWith(
-                                      color: AppColors.accentRed,
-                                      fontWeight: FontWeight.w700,
-                                    ),
                               ),
                             ],
                             const SizedBox(height: 2),
@@ -736,24 +702,13 @@ class _GroupsScreenState extends State<GroupsScreen> {
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             IconButton(
-                              tooltip: AppStrings.quickEditAction,
-                              icon: const Icon(Icons.edit_outlined),
-                              padding: EdgeInsets.zero,
-                              visualDensity: VisualDensity.compact,
-                              constraints: const BoxConstraints(
-                                minWidth: 40,
-                                minHeight: 32,
-                              ),
-                              onPressed: () => unawaited(_editPlace(p)),
-                            ),
-                            IconButton(
                               tooltip: AppStrings.groupsPlacesShare,
                               icon: const Icon(Icons.share_outlined),
                               padding: EdgeInsets.zero,
                               visualDensity: VisualDensity.compact,
                               constraints: const BoxConstraints(
                                 minWidth: 40,
-                                minHeight: 32,
+                                minHeight: 36,
                               ),
                               onPressed: () => unawaited(_sharePlace(p)),
                             ),

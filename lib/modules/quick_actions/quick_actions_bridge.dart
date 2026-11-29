@@ -70,40 +70,4 @@ class QuickActionsBridge {
       debugPrint('QuickActionsBridge.speakDraftReminder: $e');
     }
   }
-
-  /// Notificación inmediata tras Captura (tocar abre edición).
-  Future<void> showDraftSavedNotification({
-    String title = 'Ubicación guardada',
-    String body = 'Toca para editar el nombre y el detalle',
-  }) async {
-    if (kIsWeb) return;
-    try {
-      await _channel.invokeMethod<void>('showDraftSavedNotification', {
-        'title': title,
-        'body': body,
-      });
-    } catch (e) {
-      debugPrint('QuickActionsBridge.showDraftSavedNotification: $e');
-    }
-  }
-
-  Future<void> cancelDraftNotification() async {
-    if (kIsWeb) return;
-    try {
-      await _channel.invokeMethod<void>('cancelDraftNotification');
-    } catch (e) {
-      debugPrint('QuickActionsBridge.cancelDraftNotification: $e');
-    }
-  }
-
-  /// Tras Captura en widget: regresa al escritorio (conducir sin distracción).
-  Future<void> moveTaskToBack() async {
-    if (kIsWeb) return;
-    try {
-      await _channel.invokeMethod<void>('moveTaskToBack');
-    } catch (e) {
-      debugPrint('QuickActionsBridge.moveTaskToBack: $e');
-    }
-  }
-
 }

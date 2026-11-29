@@ -5,7 +5,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.Context
 import android.widget.RemoteViews
 
-/** Widget de escritorio: reloj/fecha + iconos SOS y Captura. */
+/** Widget de escritorio: botones SOS y Captura (etiquetas discretas). */
 class QuickActionsWidgetProvider : AppWidgetProvider() {
   override fun onUpdate(
     context: Context,

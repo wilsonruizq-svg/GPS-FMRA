@@ -13,11 +13,8 @@ object DraftReminderScheduler {
   private const val KEY_ENABLED = "enabled"
   private const val REQ = 7710
 
-  /**
-   * Primera alerta de refuerzo ~15 min (ya hay notificación inmediata al capturar).
-   * Luego cada 2 h mientras queden borradores.
-   */
-  const val FIRST_DELAY_MS = 15L * 60L * 1000L
+  /** Primera alerta ~20 min; luego cada 2 h mientras queden borradores. */
+  const val FIRST_DELAY_MS = 20L * 60L * 1000L
   const val REPEAT_DELAY_MS = 2L * 60L * 60L * 1000L
 
   fun schedule(context: Context, delayMs: Long = FIRST_DELAY_MS) {
