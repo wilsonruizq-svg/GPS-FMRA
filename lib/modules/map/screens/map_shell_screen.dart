@@ -27,6 +27,7 @@ import '../../location/location_share_session.dart';
 import '../../location/location_share_service.dart';
 import '../../location/screens/location_history_screen.dart';
 import '../../places/external_map_links.dart';
+import '../../places/edit_place_session.dart';
 import '../../places/named_places_service.dart';
 import '../../places/whatsapp_share.dart';
 import '../../profiles/avatar_compress.dart';
@@ -2668,20 +2669,30 @@ class _MapShellScreenState extends State<MapShellScreen>
             child: Center(child: CircularProgressIndicator()),
           )
         else
-          MapLibreMap(
-            styleString: styleUrl,
-            initialCameraPosition: _initialCamera!,
-            compassEnabled: true,
-            myLocationEnabled: showMyLocation,
-            myLocationTrackingMode: MyLocationTrackingMode.none,
-            trackCameraPosition: true,
-            onMapCreated: _onMapCreated,
-            onStyleLoadedCallback: () {
-              unawaited(_onStyleLoaded());
-            },
-            // Mantener pulsado = pin / guardar ubicación actual.
-            onMapLongClick: (point, latLng) {
-              unawaited(_onSavePlacePressed());
+          // GF-77: ocultar MapLibre mientras se edita captura — el platform
+          // view debajo destruye el IME en Realme (~0.2 s tras abrir teclado).
+          ValueListenableBuilder<bool>(
+            valueListenable: EditPlaceSession.active,
+            builder: (context, editing, _) {
+              if (editing) {
+                return const ColoredBox(color: Color(0xFFE8EEF4));
+              }
+              return MapLibreMap(
+                styleString: styleUrl,
+                initialCameraPosition: _initialCamera!,
+                compassEnabled: true,
+                myLocationEnabled: showMyLocation,
+                myLocationTrackingMode: MyLocationTrackingMode.none,
+                trackCameraPosition: true,
+                onMapCreated: _onMapCreated,
+                onStyleLoadedCallback: () {
+                  unawaited(_onStyleLoaded());
+                },
+                // Mantener pulsado = pin / guardar ubicación actual.
+                onMapLongClick: (point, latLng) {
+                  unawaited(_onSavePlacePressed());
+                },
+              );
             },
           ),
         // SOS dentro del mapa, arriba; mismo tamaño que «mi ubicación».

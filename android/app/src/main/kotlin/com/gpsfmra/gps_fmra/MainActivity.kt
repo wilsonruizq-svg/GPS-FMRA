@@ -5,6 +5,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
+import android.view.WindowManager
+import androidx.core.view.WindowCompat
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -17,6 +19,8 @@ class MainActivity : FlutterFragmentActivity() {
   private var quickChannel: MethodChannel? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    // Evita immersive/edge-to-edge pelear con el IME al editar texto (Realme).
+    WindowCompat.setDecorFitsSystemWindows(window, true)
     super.onCreate(savedInstanceState)
     consumeQuickAction(intent)
   }
@@ -92,6 +96,17 @@ class MainActivity : FlutterFragmentActivity() {
           }
           "moveTaskToBack" -> {
             moveTaskToBack(true)
+            result.success(true)
+          }
+          // GF-77: durante edición de captura usar adjustPan (Realme IME).
+          "setSoftInputMode" -> {
+            val mode = call.argument<String>("mode") ?: "resize"
+            val flags = when (mode) {
+              "pan" -> WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN
+              else -> WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            }
+            window.setSoftInputMode(flags)
+            WindowCompat.setDecorFitsSystemWindows(window, true)
             result.success(true)
           }
           else -> result.notImplemented()

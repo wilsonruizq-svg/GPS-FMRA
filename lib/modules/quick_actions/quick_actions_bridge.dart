@@ -105,4 +105,14 @@ class QuickActionsBridge {
       debugPrint('QuickActionsBridge.moveTaskToBack: $e');
     }
   }
+
+  /// `pan` | `resize` — Realme: adjustPan evita que el IME se cierre al editar.
+  Future<void> setSoftInputMode(String mode) async {
+    if (kIsWeb) return;
+    try {
+      await _channel.invokeMethod<void>('setSoftInputMode', {'mode': mode});
+    } catch (e) {
+      debugPrint('QuickActionsBridge.setSoftInputMode: $e');
+    }
+  }
 }

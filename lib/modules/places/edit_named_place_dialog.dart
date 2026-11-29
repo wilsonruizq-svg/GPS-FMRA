@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../core/l10n/app_strings.dart';
@@ -10,13 +11,16 @@ import '../groups/groups_service.dart';
 import '../profiles/avatar_compress.dart';
 import '../quick_actions/pending_edit_store.dart';
 import '../quick_actions/quick_actions_bridge.dart';
+import 'edit_place_session.dart';
 import 'named_places_service.dart';
 
-/// Edición de lugar con la misma UI/campos que «Guarda Ubicacion» (mapa).
+/// Edición de captura / lugar (mismos campos que «Guarda Ubicacion»).
 ///
-/// Se abre como **ruta a pantalla completa** (no AlertDialog/Scaffold overlay):
-/// en Realme/ColorOS el teclado cerraba al escribir porque el overlay
-/// se reconstruía con MediaQuery/viewInsets y perdía el foco.
+/// v1.2.7 — fix agresivo teclado Realme:
+/// - Oculta MapLibre (platform view) mientras la ruta está abierta.
+/// - `adjustPan` + `decorFitsSystemWindows` (no immersive).
+/// - TextFields aislados; el resto del form no puede robar foco.
+/// - Si el IME cae con FocusNode vivo, se re-pide `TextInput.show`.
 Future<NamedPlace?> showEditNamedPlaceDialog({
   required BuildContext context,
   required NamedPlace place,
@@ -84,23 +88,35 @@ Future<NamedPlace?> showEditNamedPlaceDialog({
 
   if (!context.mounted) return null;
 
-  return Navigator.of(context, rootNavigator: true).push<NamedPlace>(
-    MaterialPageRoute(
-      fullscreenDialog: true,
-      builder: (_) => _EditNamedPlacePage(
-        place: place,
-        service: service,
-        pendingStore: pendingStore,
-        initialGroups: groupsList,
-        initialDestinationGroup: destinationGroup,
-        initialShareWithGroup: shareWithGroup,
-        initialCategoryId: selectedCategoryId,
-        initialCategories: categories,
-        existingPhotoBytes: existingPhotoBytes,
-        loadCategories: loadCategories,
-      ),
-    ),
+  EditPlaceSession.active.value = true;
+  await QuickActionsBridge.instance.setSoftInputMode('pan');
+  await SystemChrome.setEnabledSystemUIMode(
+    SystemUiMode.manual,
+    overlays: SystemUiOverlay.values,
   );
+
+  try {
+    return await Navigator.of(context, rootNavigator: true).push<NamedPlace>(
+      MaterialPageRoute(
+        fullscreenDialog: true,
+        builder: (_) => _EditNamedPlacePage(
+          place: place,
+          service: service,
+          pendingStore: pendingStore,
+          initialGroups: groupsList,
+          initialDestinationGroup: destinationGroup,
+          initialShareWithGroup: shareWithGroup,
+          initialCategoryId: selectedCategoryId,
+          initialCategories: categories,
+          existingPhotoBytes: existingPhotoBytes,
+          loadCategories: loadCategories,
+        ),
+      ),
+    );
+  } finally {
+    EditPlaceSession.active.value = false;
+    await QuickActionsBridge.instance.setSoftInputMode('resize');
+  }
 }
 
 typedef _LoadCategories = Future<List<PlaceCategory>> Function({
@@ -152,6 +168,7 @@ class _EditNamedPlacePageState extends State<_EditNamedPlacePage> {
   late bool _clearExistingPhoto;
   var _saving = false;
   final _picker = ImagePicker();
+  Timer? _imeKeepAlive;
 
   @override
   void initState() {
@@ -162,6 +179,8 @@ class _EditNamedPlacePageState extends State<_EditNamedPlacePage> {
     );
     _nameFocus = FocusNode(debugLabel: 'edit_place_name');
     _descFocus = FocusNode(debugLabel: 'edit_place_desc');
+    _nameFocus.addListener(_onFocusChanged);
+    _descFocus.addListener(_onFocusChanged);
     _groupsList = List<FamilyGroup>.of(widget.initialGroups);
     _destinationGroup = widget.initialDestinationGroup;
     _shareWithGroup = widget.initialShareWithGroup;
@@ -170,8 +189,24 @@ class _EditNamedPlacePageState extends State<_EditNamedPlacePage> {
     _clearExistingPhoto = false;
   }
 
+  void _onFocusChanged() {
+    final alive = _nameFocus.hasFocus || _descFocus.hasFocus;
+    _imeKeepAlive?.cancel();
+    if (!alive) return;
+    // Realme: a veces el FocusNode queda vivo pero el IMM se cerró.
+    _imeKeepAlive = Timer(const Duration(milliseconds: 80), () {
+      if (!mounted) return;
+      if (_nameFocus.hasFocus || _descFocus.hasFocus) {
+        SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+      }
+    });
+  }
+
   @override
   void dispose() {
+    _imeKeepAlive?.cancel();
+    _nameFocus.removeListener(_onFocusChanged);
+    _descFocus.removeListener(_onFocusChanged);
     _nameFocus.dispose();
     _descFocus.dispose();
     _nameCtrl.dispose();
@@ -355,40 +390,14 @@ class _EditNamedPlacePageState extends State<_EditNamedPlacePage> {
     );
   }
 
-  Widget _labeledField({
-    required TextEditingController controller,
-    required FocusNode focusNode,
-    required String label,
-    required String hint,
-    int maxLines = 1,
-    int? maxLength,
-  }) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Text(
-          label,
-          style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-                color: AppColors.deepBlue,
-              ),
-        ),
-        const SizedBox(height: 6),
-        TextField(
-          controller: controller,
-          focusNode: focusNode,
-          textCapitalization: TextCapitalization.sentences,
-          maxLines: maxLines,
-          maxLength: maxLength,
-          // Evita que el scroll “empuje” el foco fuera al abrir teclado.
-          scrollPadding: const EdgeInsets.only(bottom: 120),
-          style: const TextStyle(
-            fontWeight: FontWeight.w600,
-            color: AppColors.deepBlue,
-          ),
-          decoration: _fieldDecoration(hint: hint),
-        ),
-      ],
+  /// Controles que no deben robar el foco del TextField (Realme).
+  Widget _noFocus(Widget child) {
+    return Focus(
+      canRequestFocus: false,
+      skipTraversal: true,
+      descendantsAreFocusable: false,
+      descendantsAreTraversable: false,
+      child: child,
     );
   }
 
@@ -399,8 +408,8 @@ class _EditNamedPlacePageState extends State<_EditNamedPlacePage> {
 
     return Scaffold(
       backgroundColor: const Color(0xFFE8EEF4),
-      // Ruta completa: resize estable. El overlay anterior titilaba en Realme.
-      resizeToAvoidBottomInset: true,
+      // Con adjustPan el SO pan-ea; no pelear con viewInsets de Flutter.
+      resizeToAvoidBottomInset: false,
       appBar: AppBar(
         backgroundColor: const Color(0xFFE8EEF4),
         foregroundColor: AppColors.deepBlue,
@@ -412,274 +421,299 @@ class _EditNamedPlacePageState extends State<_EditNamedPlacePage> {
                 color: AppColors.deepBlue,
               ),
         ),
-        leading: IconButton(
-          icon: const Icon(Icons.close),
-          onPressed: _saving ? null : () => Navigator.of(context).pop(),
+        leading: _noFocus(
+          IconButton(
+            icon: const Icon(Icons.close),
+            onPressed: _saving ? null : () => Navigator.of(context).pop(),
+          ),
         ),
       ),
       body: Column(
         children: [
           Expanded(
-            child: GestureDetector(
-              // No cerrar teclado al tocar el fondo del formulario.
-              onTap: () {},
-              behavior: HitTestBehavior.deferToChild,
-              child: SingleChildScrollView(
-                keyboardDismissBehavior:
-                    ScrollViewKeyboardDismissBehavior.manual,
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+            child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.manual,
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+              child: AutofillGroup(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    _labeledField(
-                      controller: _nameCtrl,
-                      focusNode: _nameFocus,
-                      label: AppStrings.mapSavePlaceNameLabel,
-                      hint: AppStrings.mapSavePlaceNameHint,
-                      maxLength: 80,
+                    // Campos de texto: ÚNICO subtree que puede tomar foco.
+                    _EditTextFields(
+                      nameCtrl: _nameCtrl,
+                      descCtrl: _descCtrl,
+                      nameFocus: _nameFocus,
+                      descFocus: _descFocus,
+                      fieldDecoration: _fieldDecoration,
                     ),
                     const SizedBox(height: 10),
-                    _labeledField(
-                      controller: _descCtrl,
-                      focusNode: _descFocus,
-                      label: AppStrings.mapSavePlaceDescLabel,
-                      hint: AppStrings.mapSavePlaceDescHint,
-                      maxLines: 2,
-                      maxLength: 280,
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      AppStrings.mapSavePlacePhoto,
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.deepBlue,
+                    _noFocus(
+                      Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            AppStrings.mapSavePlacePhoto,
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelLarge
+                                ?.copyWith(
+                                  fontWeight: FontWeight.w700,
+                                  color: AppColors.deepBlue,
+                                ),
                           ),
-                    ),
-                    if (previewBytes != null) ...[
-                      const SizedBox(height: 6),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: Image.memory(
-                          previewBytes,
-                          height: 88,
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton(
-                          onPressed: () => setState(() {
-                            _photoBytes = null;
-                            _clearExistingPhoto = true;
-                          }),
-                          child: const Text(AppStrings.mapSavePlacePhotoClear),
-                        ),
-                      ),
-                    ] else
-                      const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _actionPill(
-                            onPressed: () =>
-                                unawaited(_pickPhoto(ImageSource.gallery)),
-                            icon: Icons.photo_outlined,
-                            label: AppStrings.mapSavePlacePhotoGallery,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _actionPill(
-                            onPressed: () =>
-                                unawaited(_pickPhoto(ImageSource.camera)),
-                            icon: Icons.photo_camera_outlined,
-                            label: AppStrings.mapSavePlacePhotoCamera,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: RadioListTile<bool>(
-                            dense: true,
-                            visualDensity: VisualDensity.compact,
-                            contentPadding: EdgeInsets.zero,
-                            value: false,
-                            groupValue: _shareWithGroup,
-                            title: const Text(AppStrings.mapSavePlaceOnlyMe),
-                            onChanged: _saving
-                                ? null
-                                : (_) => unawaited(_switchShareMode(false)),
-                          ),
-                        ),
-                        Expanded(
-                          child: RadioListTile<bool>(
-                            dense: true,
-                            visualDensity: VisualDensity.compact,
-                            contentPadding: EdgeInsets.zero,
-                            value: true,
-                            groupValue: _shareWithGroup,
-                            title:
-                                const Text(AppStrings.mapSavePlaceShareGroup),
-                            onChanged: _saving
-                                ? null
-                                : (_) => unawaited(_switchShareMode(true)),
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (_shareWithGroup) ...[
-                      if (_groupsList.isEmpty)
-                        Text(
-                          AppStrings.mapNoGroup,
-                          style: Theme.of(context).textTheme.bodySmall,
-                        )
-                      else
-                        DropdownButtonFormField<FamilyGroup>(
-                          key: ValueKey(
-                            'edit-group-${_destinationGroup?.id ?? 'none'}',
-                          ),
-                          initialValue: _destinationGroup,
-                          isDense: true,
-                          decoration: _fieldDecoration(
-                            label: AppStrings.mapSavePlaceGroupLabel,
-                          ),
-                          items: [
-                            for (final g in _groupsList)
-                              DropdownMenuItem(
-                                value: g,
-                                child: Text(
-                                  g.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
+                          if (previewBytes != null) ...[
+                            const SizedBox(height: 6),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Image.memory(
+                                previewBytes,
+                                height: 88,
+                                fit: BoxFit.cover,
+                              ),
+                            ),
+                            Align(
+                              alignment: Alignment.centerRight,
+                              child: TextButton(
+                                onPressed: () => setState(() {
+                                  _photoBytes = null;
+                                  _clearExistingPhoto = true;
+                                }),
+                                child: const Text(
+                                  AppStrings.mapSavePlacePhotoClear,
                                 ),
                               ),
-                          ],
-                          onChanged: _saving
-                              ? null
-                              : (g) async {
-                                  if (g == null) return;
-                                  final list = await widget.loadCategories(
-                                    forGroup: true,
-                                    group: g,
-                                  );
-                                  if (!mounted) return;
-                                  setState(() {
-                                    _destinationGroup = g;
-                                    _selectedCategoryId = null;
-                                    _categories = list;
-                                  });
-                                },
-                        ),
-                    ],
-                    const SizedBox(height: 8),
-                    DropdownButtonFormField<String?>(
-                      key: ValueKey(
-                        'edit-cat-'
-                        '${_shareWithGroup ? _destinationGroup?.id : 'solo'}-'
-                        '${_categories.length}',
-                      ),
-                      initialValue: _selectedCategoryId,
-                      isDense: true,
-                      decoration: _fieldDecoration(
-                        label: AppStrings.mapSavePlaceCategoryLabel,
-                        hint: AppStrings.mapSavePlaceCategoryHint,
-                      ),
-                      items: [
-                        const DropdownMenuItem<String?>(
-                          value: null,
-                          child: Text(AppStrings.mapSavePlaceCategoryNone),
-                        ),
-                        for (final c in _categories)
-                          DropdownMenuItem<String?>(
-                            value: c.id,
-                            child: Text(c.name),
+                            ),
+                          ] else
+                            const SizedBox(height: 6),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: _actionPill(
+                                  onPressed: () => unawaited(
+                                    _pickPhoto(ImageSource.gallery),
+                                  ),
+                                  icon: Icons.photo_outlined,
+                                  label: AppStrings.mapSavePlacePhotoGallery,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: _actionPill(
+                                  onPressed: () => unawaited(
+                                    _pickPhoto(ImageSource.camera),
+                                  ),
+                                  icon: Icons.photo_camera_outlined,
+                                  label: AppStrings.mapSavePlacePhotoCamera,
+                                ),
+                              ),
+                            ],
                           ),
-                      ],
-                      onChanged: _saving
-                          ? null
-                          : (v) => setState(() => _selectedCategoryId = v),
-                    ),
-                    const SizedBox(height: 6),
-                    _actionPill(
-                      onPressed: _saving ||
-                              (_shareWithGroup && _destinationGroup == null)
-                          ? null
-                          : () async {
-                              final controller = TextEditingController();
-                              final name = await showDialog<String>(
-                                context: context,
-                                builder: (dCtx) => AlertDialog(
+                          const SizedBox(height: 8),
+                          Row(
+                            children: [
+                              Expanded(
+                                child: RadioListTile<bool>(
+                                  dense: true,
+                                  visualDensity: VisualDensity.compact,
+                                  contentPadding: EdgeInsets.zero,
+                                  value: false,
+                                  groupValue: _shareWithGroup,
                                   title: const Text(
-                                    AppStrings.groupsCategoryCreateTitle,
+                                    AppStrings.mapSavePlaceOnlyMe,
                                   ),
-                                  content: TextField(
-                                    controller: controller,
-                                    autofocus: true,
-                                    maxLength: 40,
-                                    decoration: const InputDecoration(
-                                      labelText:
-                                          AppStrings.groupsCategoryNameLabel,
-                                    ),
+                                  onChanged: _saving
+                                      ? null
+                                      : (_) =>
+                                          unawaited(_switchShareMode(false)),
+                                ),
+                              ),
+                              Expanded(
+                                child: RadioListTile<bool>(
+                                  dense: true,
+                                  visualDensity: VisualDensity.compact,
+                                  contentPadding: EdgeInsets.zero,
+                                  value: true,
+                                  groupValue: _shareWithGroup,
+                                  title: const Text(
+                                    AppStrings.mapSavePlaceShareGroup,
                                   ),
-                                  actions: [
-                                    TextButton(
-                                      onPressed: () => Navigator.pop(dCtx),
-                                      child: const Text(AppStrings.cancel),
-                                    ),
-                                    FilledButton(
-                                      onPressed: () {
-                                        final t = controller.text.trim();
-                                        if (t.isEmpty) return;
-                                        Navigator.pop(dCtx, t);
-                                      },
-                                      child: const Text(
-                                        AppStrings.mapSavePlaceCategoryNew,
+                                  onChanged: _saving
+                                      ? null
+                                      : (_) =>
+                                          unawaited(_switchShareMode(true)),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if (_shareWithGroup) ...[
+                            if (_groupsList.isEmpty)
+                              Text(
+                                AppStrings.mapNoGroup,
+                                style: Theme.of(context).textTheme.bodySmall,
+                              )
+                            else
+                              DropdownButtonFormField<FamilyGroup>(
+                                key: ValueKey(
+                                  'edit-group-${_destinationGroup?.id ?? 'none'}',
+                                ),
+                                initialValue: _destinationGroup,
+                                isDense: true,
+                                decoration: _fieldDecoration(
+                                  label: AppStrings.mapSavePlaceGroupLabel,
+                                ),
+                                items: [
+                                  for (final g in _groupsList)
+                                    DropdownMenuItem(
+                                      value: g,
+                                      child: Text(
+                                        g.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
-                                  ],
+                                ],
+                                onChanged: _saving
+                                    ? null
+                                    : (g) async {
+                                        if (g == null) return;
+                                        final list =
+                                            await widget.loadCategories(
+                                          forGroup: true,
+                                          group: g,
+                                        );
+                                        if (!mounted) return;
+                                        setState(() {
+                                          _destinationGroup = g;
+                                          _selectedCategoryId = null;
+                                          _categories = list;
+                                        });
+                                      },
+                              ),
+                          ],
+                          const SizedBox(height: 8),
+                          DropdownButtonFormField<String?>(
+                            key: ValueKey(
+                              'edit-cat-'
+                              '${_shareWithGroup ? _destinationGroup?.id : 'solo'}-'
+                              '${_categories.length}',
+                            ),
+                            initialValue: _selectedCategoryId,
+                            isDense: true,
+                            decoration: _fieldDecoration(
+                              label: AppStrings.mapSavePlaceCategoryLabel,
+                              hint: AppStrings.mapSavePlaceCategoryHint,
+                            ),
+                            items: [
+                              const DropdownMenuItem<String?>(
+                                value: null,
+                                child: Text(
+                                  AppStrings.mapSavePlaceCategoryNone,
                                 ),
-                              );
-                              final trimmed = name?.trim() ?? '';
-                              controller.dispose();
-                              if (trimmed.isEmpty || !mounted) return;
-                              try {
-                                final created =
-                                    await widget.service.createCategory(
-                                  groupId: _shareWithGroup
-                                      ? _destinationGroup?.id
-                                      : null,
-                                  name: trimmed,
-                                );
-                                if (!mounted) return;
-                                setState(() {
-                                  _categories = [..._categories, created]
-                                    ..sort(
-                                      (a, b) => a.name.toLowerCase().compareTo(
-                                            b.name.toLowerCase(),
-                                          ),
-                                    );
-                                  _selectedCategoryId = created.id;
-                                });
-                              } catch (e) {
-                                if (!mounted) return;
-                                ScaffoldMessenger.of(context).showSnackBar(
-                                  SnackBar(content: Text('$e')),
-                                );
-                              }
-                            },
-                      icon: Icons.create_new_folder_outlined,
-                      label: AppStrings.mapSavePlaceCategoryNew,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      '${widget.place.lat.toStringAsFixed(5)}, '
-                      '${widget.place.lon.toStringAsFixed(5)}',
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                            color: AppColors.midBlue,
+                              ),
+                              for (final c in _categories)
+                                DropdownMenuItem<String?>(
+                                  value: c.id,
+                                  child: Text(c.name),
+                                ),
+                            ],
+                            onChanged: _saving
+                                ? null
+                                : (v) =>
+                                    setState(() => _selectedCategoryId = v),
                           ),
+                          const SizedBox(height: 6),
+                          _actionPill(
+                            onPressed: _saving ||
+                                    (_shareWithGroup &&
+                                        _destinationGroup == null)
+                                ? null
+                                : () async {
+                                    final controller =
+                                        TextEditingController();
+                                    final name = await showDialog<String>(
+                                      context: context,
+                                      builder: (dCtx) => AlertDialog(
+                                        title: const Text(
+                                          AppStrings.groupsCategoryCreateTitle,
+                                        ),
+                                        content: TextField(
+                                          controller: controller,
+                                          autofocus: true,
+                                          maxLength: 40,
+                                          decoration: const InputDecoration(
+                                            labelText: AppStrings
+                                                .groupsCategoryNameLabel,
+                                          ),
+                                        ),
+                                        actions: [
+                                          TextButton(
+                                            onPressed: () =>
+                                                Navigator.pop(dCtx),
+                                            child:
+                                                const Text(AppStrings.cancel),
+                                          ),
+                                          FilledButton(
+                                            onPressed: () {
+                                              final t =
+                                                  controller.text.trim();
+                                              if (t.isEmpty) return;
+                                              Navigator.pop(dCtx, t);
+                                            },
+                                            child: const Text(
+                                              AppStrings
+                                                  .mapSavePlaceCategoryNew,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    );
+                                    final trimmed = name?.trim() ?? '';
+                                    controller.dispose();
+                                    if (trimmed.isEmpty || !mounted) return;
+                                    try {
+                                      final created = await widget.service
+                                          .createCategory(
+                                        groupId: _shareWithGroup
+                                            ? _destinationGroup?.id
+                                            : null,
+                                        name: trimmed,
+                                      );
+                                      if (!mounted) return;
+                                      setState(() {
+                                        _categories = [
+                                          ..._categories,
+                                          created,
+                                        ]..sort(
+                                            (a, b) => a.name
+                                                .toLowerCase()
+                                                .compareTo(
+                                                  b.name.toLowerCase(),
+                                                ),
+                                          );
+                                        _selectedCategoryId = created.id;
+                                      });
+                                    } catch (e) {
+                                      if (!mounted) return;
+                                      ScaffoldMessenger.of(context)
+                                          .showSnackBar(
+                                        SnackBar(content: Text('$e')),
+                                      );
+                                    }
+                                  },
+                            icon: Icons.create_new_folder_outlined,
+                            label: AppStrings.mapSavePlaceCategoryNew,
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '${widget.place.lat.toStringAsFixed(5)}, '
+                            '${widget.place.lon.toStringAsFixed(5)}',
+                            style: Theme.of(context)
+                                .textTheme
+                                .bodySmall
+                                ?.copyWith(color: AppColors.midBlue),
+                          ),
+                        ],
+                      ),
                     ),
                   ],
                 ),
@@ -688,31 +722,110 @@ class _EditNamedPlacePageState extends State<_EditNamedPlacePage> {
           ),
           SafeArea(
             top: false,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _actionPill(
-                      onPressed:
-                          _saving ? null : () => Navigator.of(context).pop(),
-                      label: AppStrings.cancel,
+            child: _noFocus(
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _actionPill(
+                        onPressed: _saving
+                            ? null
+                            : () => Navigator.of(context).pop(),
+                        label: AppStrings.cancel,
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: _actionPill(
-                      onPressed: _saving ? null : () => unawaited(_save()),
-                      label: _saving ? '…' : AppStrings.mapSavePlaceSave,
-                      primary: true,
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: _actionPill(
+                        onPressed: _saving ? null : () => unawaited(_save()),
+                        label: _saving ? '…' : AppStrings.mapSavePlaceSave,
+                        primary: true,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+/// TextFields en State propio: no se recrean cuando el padre hace setState
+/// (foto / categoría / radios).
+class _EditTextFields extends StatelessWidget {
+  const _EditTextFields({
+    required this.nameCtrl,
+    required this.descCtrl,
+    required this.nameFocus,
+    required this.descFocus,
+    required this.fieldDecoration,
+  });
+
+  final TextEditingController nameCtrl;
+  final TextEditingController descCtrl;
+  final FocusNode nameFocus;
+  final FocusNode descFocus;
+  final InputDecoration Function({String? hint, String? label}) fieldDecoration;
+
+  @override
+  Widget build(BuildContext context) {
+    final labelStyle = Theme.of(context).textTheme.labelLarge?.copyWith(
+          fontWeight: FontWeight.w700,
+          color: AppColors.deepBlue,
+        );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(AppStrings.mapSavePlaceNameLabel, style: labelStyle),
+        const SizedBox(height: 6),
+        TextField(
+          key: const ValueKey('edit-name-field'),
+          controller: nameCtrl,
+          focusNode: nameFocus,
+          autofocus: false,
+          textInputAction: TextInputAction.next,
+          textCapitalization: TextCapitalization.sentences,
+          maxLength: 80,
+          scrollPadding: const EdgeInsets.only(bottom: 120),
+          style: const TextStyle(
+            fontWeight: FontWeight.w600,
+            color: AppColors.deepBlue,
+          ),
+          decoration: fieldDecoration(hint: AppStrings.mapSavePlaceNameHint),
+          onTap: () {
+            SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+          },
+          onEditingComplete: () {
+            descFocus.requestFocus();
+            SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+          },
+        ),
+        const SizedBox(height: 10),
+        Text(AppStrings.mapSavePlaceDescLabel, style: labelStyle),
+        const SizedBox(height: 6),
+        TextField(
+          key: const ValueKey('edit-desc-field'),
+          controller: descCtrl,
+          focusNode: descFocus,
+          textInputAction: TextInputAction.done,
+          textCapitalization: TextCapitalization.sentences,
+          maxLines: 2,
+          maxLength: 280,
+          scrollPadding: const EdgeInsets.only(bottom: 120),
+          style: const TextStyle(
+            fontWeight: FontWeight.w600,
+            color: AppColors.deepBlue,
+          ),
+          decoration: fieldDecoration(hint: AppStrings.mapSavePlaceDescHint),
+          onTap: () {
+            SystemChannels.textInput.invokeMethod<void>('TextInput.show');
+          },
+        ),
+      ],
     );
   }
 }
