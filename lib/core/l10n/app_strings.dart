@@ -356,7 +356,9 @@ abstract final class AppStrings {
   static const settingsProfileTap = 'Editar nombre, teléfono y foto';
   static const settingsSignOut = 'Cerrar sesión';
   static const settingsAbout = 'Acerca de GPS-FMRA';
-  static const settingsVersion = 'Versión 1.2.2 — Fase 1';
+  /// Debe coincidir con `version:` de pubspec (versionName). Acerca de lo lee aquí.
+  static const settingsVersionName = '1.2.4';
+  static const settingsVersion = 'Versión $settingsVersionName — Fase 1';
   /// Prefijo ES para caducidad / fin demo bajo la versión (GF-73).
   static const settingsLicenseExpiresPrefix = 'Caduca:';
   static const settingsLicenseNoExpiry = 'Sin caducidad';

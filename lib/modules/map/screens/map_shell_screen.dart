@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:typed_data';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -27,14 +26,12 @@ import '../../location/location_share_session.dart';
 import '../../location/location_share_service.dart';
 import '../../location/screens/location_history_screen.dart';
 import '../../places/external_map_links.dart';
+import '../../places/named_place_form_dialog.dart';
 import '../../places/named_places_service.dart';
 import '../../places/whatsapp_share.dart';
-import '../../profiles/avatar_compress.dart';
 import '../../sos/sos_audio_access.dart';
 import '../../sos/sos_audio_recorder.dart';
 import '../../sos/sos_service.dart';
-
-import 'package:image_picker/image_picker.dart';
 
 import '../map_place_focus.dart';
 import '../person_marker_bitmaps.dart';
@@ -2073,547 +2070,17 @@ class _MapShellScreenState extends State<MapShellScreen>
     if (_savingPlace) return;
     if (!mounted) return;
 
-    final initialName = suggestedName?.trim();
-    final nameController = TextEditingController(
-      text: initialName != null && initialName.isNotEmpty ? initialName : '',
-    );
-    final descController = TextEditingController();
-    // Grupo destino editable en el diálogo (no solo el del toolbar del mapa).
-    FamilyGroup? destinationGroup = _selected;
-    if (destinationGroup == null && _groupsList.isNotEmpty) {
-      destinationGroup = _groupsList.first;
-    } else if (destinationGroup != null && _groupsList.isNotEmpty) {
-      destinationGroup = _groupsList.cast<FamilyGroup?>().firstWhere(
-            (g) => g?.id == destinationGroup!.id,
-            orElse: () => _groupsList.first,
-          );
-    }
-    // Si hay grupo disponible, por defecto compartir (así aparece en Grupos).
-    var shareWithGroup = destinationGroup != null;
-    Uint8List? photoBytes;
-    String? selectedCategoryId;
-    List<PlaceCategory> categories = const [];
-    var categoriesLoaded = false;
-    final picker = ImagePicker();
-    var scheduledCatLoad = false;
-
-    Future<void> pickPhoto(
-      ImageSource source,
-      void Function(void Function()) setLocal,
-    ) async {
-      try {
-        final file = await picker.pickImage(
-          source: source,
-          maxWidth: 1600,
-          maxHeight: 1600,
-          imageQuality: 88,
-        );
-        if (file == null) return;
-        final raw = await file.readAsBytes();
-        final compressed = AvatarCompress.compress(raw);
-        setLocal(() => photoBytes = compressed);
-      } catch (e) {
-        debugPrint('place photo pick: $e');
-      }
-    }
-
-    Future<void> ensureCategories(
-      void Function(void Function()) setLocal,
-    ) async {
-      if (categoriesLoaded) return;
-      try {
-        final List<PlaceCategory> list;
-        if (shareWithGroup) {
-          final groupIdForCats = destinationGroup?.id;
-          if (groupIdForCats == null) {
-            setLocal(() => categoriesLoaded = true);
-            return;
-          }
-          list = await _places.listCategories(groupIdForCats);
-        } else {
-          list = await _places.listPersonalCategories();
-        }
-        setLocal(() {
-          categories = list;
-          categoriesLoaded = true;
-        });
-      } catch (e) {
-        debugPrint('load place categories: $e');
-        setLocal(() => categoriesLoaded = true);
-      }
-    }
-
-    void selectDestinationGroup(
-      FamilyGroup? group,
-      void Function(void Function()) setLocal,
-    ) {
-      if (group == null) return;
-      setLocal(() {
-        destinationGroup = group;
-        selectedCategoryId = null;
-        categories = const [];
-        categoriesLoaded = false;
-        scheduledCatLoad = false;
-      });
-      unawaited(ensureCategories(setLocal));
-    }
-
-    // null = cancel; 'save'
-    final action = await showDialog<String>(
+    final form = await showNamedPlaceFormDialog(
       context: context,
-      useRootNavigator: true,
-      barrierDismissible: true,
-      builder: (ctx) {
-        return StatefulBuilder(
-          builder: (ctx, setLocal) {
-            if (!categoriesLoaded && !scheduledCatLoad) {
-              scheduledCatLoad = true;
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                unawaited(ensureCategories(setLocal));
-              });
-            }
-            final scheme = Theme.of(ctx).colorScheme;
-            final fieldRadius = BorderRadius.circular(14);
-            final pillShape = RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(999),
-            );
-            ButtonStyle pillStyle({required bool primary}) {
-              if (primary) {
-                return FilledButton.styleFrom(
-                  shape: pillShape,
-                  backgroundColor: AppColors.deepBlue,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 12,
-                  ),
-                  visualDensity: VisualDensity.compact,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                );
-              }
-              return OutlinedButton.styleFrom(
-                shape: pillShape,
-                foregroundColor: AppColors.deepBlue,
-                backgroundColor: Colors.white,
-                side: BorderSide(color: scheme.outlineVariant),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 12,
-                ),
-                visualDensity: VisualDensity.compact,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              );
-            }
-
-            Widget actionPill({
-              required VoidCallback? onPressed,
-              required String label,
-              IconData? icon,
-              bool primary = false,
-            }) {
-              final child = Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (icon != null) ...[
-                    Icon(icon, size: 16),
-                    const SizedBox(width: 4),
-                  ],
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              );
-              if (primary) {
-                return FilledButton(
-                  style: pillStyle(primary: true),
-                  onPressed: onPressed,
-                  child: child,
-                );
-              }
-              return OutlinedButton(
-                style: pillStyle(primary: false),
-                onPressed: onPressed,
-                child: child,
-              );
-            }
-
-            InputDecoration fieldDecoration({
-              String? hint,
-              String? label,
-            }) {
-              final border = OutlineInputBorder(
-                borderRadius: fieldRadius,
-                borderSide: BorderSide(
-                  color: AppColors.signalCyan.withValues(alpha: 0.55),
-                  width: 1,
-                ),
-              );
-              return InputDecoration(
-                isDense: true,
-                labelText: label,
-                hintText: hint,
-                hintStyle: TextStyle(
-                  color: AppColors.midBlue.withValues(alpha: 0.75),
-                  fontWeight: FontWeight.w500,
-                  fontSize: 14,
-                ),
-                labelStyle: TextStyle(
-                  color: AppColors.midBlue.withValues(alpha: 0.9),
-                  fontWeight: FontWeight.w600,
-                  fontSize: 13,
-                ),
-                filled: true,
-                fillColor: Colors.white,
-                contentPadding: const EdgeInsets.symmetric(
-                  horizontal: 16,
-                  vertical: 12,
-                ),
-                border: border,
-                enabledBorder: border,
-                focusedBorder: OutlineInputBorder(
-                  borderRadius: fieldRadius,
-                  borderSide: const BorderSide(
-                    color: AppColors.signalCyan,
-                    width: 1.4,
-                  ),
-                ),
-                counterText: '',
-              );
-            }
-
-            Widget labeledField({
-              required TextEditingController controller,
-              required String label,
-              required String hint,
-              int maxLines = 1,
-              int? maxLength,
-              bool autofocus = false,
-            }) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    label,
-                    style: Theme.of(ctx).textTheme.labelLarge?.copyWith(
-                          fontWeight: FontWeight.w700,
-                          color: AppColors.deepBlue,
-                        ),
-                  ),
-                  const SizedBox(height: 6),
-                  TextField(
-                    controller: controller,
-                    autofocus: autofocus,
-                    textCapitalization: TextCapitalization.sentences,
-                    maxLines: maxLines,
-                    maxLength: maxLength,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.deepBlue,
-                    ),
-                    decoration: fieldDecoration(hint: hint),
-                  ),
-                ],
-              );
-            }
-
-            return AlertDialog(
-              backgroundColor: const Color(0xFFE8EEF4),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(18),
-              ),
-              titlePadding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-              contentPadding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-              actionsPadding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-              title: Text(
-                AppStrings.mapSavePlaceTitle,
-                textAlign: TextAlign.center,
-                style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: AppColors.deepBlue,
-                    ),
-              ),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    labeledField(
-                      controller: nameController,
-                      label: AppStrings.mapSavePlaceNameLabel,
-                      hint: AppStrings.mapSavePlaceNameHint,
-                      maxLength: 80,
-                      autofocus: true,
-                    ),
-                    const SizedBox(height: 10),
-                    labeledField(
-                      controller: descController,
-                      label: AppStrings.mapSavePlaceDescLabel,
-                      hint: AppStrings.mapSavePlaceDescHint,
-                      maxLines: 2,
-                      maxLength: 280,
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      AppStrings.mapSavePlacePhoto,
-                      style: Theme.of(ctx).textTheme.labelLarge?.copyWith(
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.deepBlue,
-                          ),
-                    ),
-                    if (photoBytes != null) ...[
-                      const SizedBox(height: 6),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(10),
-                        child: Image.memory(
-                          photoBytes!,
-                          height: 88,
-                          fit: BoxFit.cover,
-                        ),
-                      ),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton(
-                          style: TextButton.styleFrom(
-                            visualDensity: VisualDensity.compact,
-                            padding: EdgeInsets.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          onPressed: () => setLocal(() => photoBytes = null),
-                          child: const Text(AppStrings.mapSavePlacePhotoClear),
-                        ),
-                      ),
-                    ] else
-                      const SizedBox(height: 6),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: actionPill(
-                            onPressed: () => unawaited(
-                              pickPhoto(ImageSource.gallery, setLocal),
-                            ),
-                            icon: Icons.photo_outlined,
-                            label: AppStrings.mapSavePlacePhotoGallery,
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: actionPill(
-                            onPressed: () => unawaited(
-                              pickPhoto(ImageSource.camera, setLocal),
-                            ),
-                            icon: Icons.photo_camera_outlined,
-                            label: AppStrings.mapSavePlacePhotoCamera,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: RadioListTile<bool>(
-                            dense: true,
-                            visualDensity: VisualDensity.compact,
-                            contentPadding: EdgeInsets.zero,
-                            value: false,
-                            groupValue: shareWithGroup,
-                            title: const Text(AppStrings.mapSavePlaceOnlyMe),
-                            onChanged: (_) {
-                              setLocal(() {
-                                shareWithGroup = false;
-                                selectedCategoryId = null;
-                                categories = const [];
-                                categoriesLoaded = false;
-                                scheduledCatLoad = false;
-                              });
-                              unawaited(ensureCategories(setLocal));
-                            },
-                          ),
-                        ),
-                        Expanded(
-                          child: RadioListTile<bool>(
-                            dense: true,
-                            visualDensity: VisualDensity.compact,
-                            contentPadding: EdgeInsets.zero,
-                            value: true,
-                            groupValue: shareWithGroup,
-                            title: const Text(
-                              AppStrings.mapSavePlaceShareGroup,
-                            ),
-                            onChanged: (_) {
-                              setLocal(() {
-                                shareWithGroup = true;
-                                destinationGroup ??= _groupsList.isNotEmpty
-                                    ? _groupsList.first
-                                    : null;
-                                selectedCategoryId = null;
-                                categories = const [];
-                                categoriesLoaded = false;
-                                scheduledCatLoad = false;
-                              });
-                              unawaited(ensureCategories(setLocal));
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                    if (shareWithGroup) ...[
-                      const SizedBox(height: 2),
-                      if (_groupsList.isEmpty)
-                        Text(
-                          AppStrings.mapNoGroup,
-                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                                color: scheme.onSurfaceVariant,
-                              ),
-                        )
-                      else
-                        DropdownButtonFormField<FamilyGroup>(
-                          key: ValueKey(
-                            'save-group-${destinationGroup?.id ?? 'none'}',
-                          ),
-                          initialValue: destinationGroup,
-                          isDense: true,
-                          decoration: fieldDecoration(
-                            label: AppStrings.mapSavePlaceGroupLabel,
-                          ),
-                          items: [
-                            for (final g in _groupsList)
-                              DropdownMenuItem<FamilyGroup>(
-                                value: g,
-                                child: Text(
-                                  g.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                          ],
-                          onChanged: (g) =>
-                              selectDestinationGroup(g, setLocal),
-                        ),
-                    ],
-                    const SizedBox(height: 8),
-                    DropdownButtonFormField<String?>(
-                      key: ValueKey(
-                        'cat-${shareWithGroup ? destinationGroup?.id : 'solo'}-'
-                        '${selectedCategoryId ?? 'none'}',
-                      ),
-                      initialValue: selectedCategoryId,
-                      isDense: true,
-                      decoration: fieldDecoration(
-                        label: AppStrings.mapSavePlaceCategoryLabel,
-                      ),
-                      items: [
-                        const DropdownMenuItem<String?>(
-                          value: null,
-                          child: Text(AppStrings.mapSavePlaceCategoryNone),
-                        ),
-                        for (final c in categories)
-                          DropdownMenuItem<String?>(
-                            value: c.id,
-                            child: Text(c.name),
-                          ),
-                      ],
-                      onChanged: (v) =>
-                          setLocal(() => selectedCategoryId = v),
-                    ),
-                    const SizedBox(height: 6),
-                    actionPill(
-                      onPressed: shareWithGroup && destinationGroup == null
-                          ? null
-                          : () async {
-                              final created =
-                                  await _promptCreatePlaceCategory(
-                                groupId: shareWithGroup
-                                    ? destinationGroup?.id
-                                    : null,
-                              );
-                              await _waitFrames(2);
-                              if (created == null || !ctx.mounted) {
-                                return;
-                              }
-                              setLocal(() {
-                                categories = [...categories, created]
-                                  ..sort(
-                                    (a, b) => a.name.toLowerCase().compareTo(
-                                          b.name.toLowerCase(),
-                                        ),
-                                  );
-                                selectedCategoryId = created.id;
-                                categoriesLoaded = true;
-                              });
-                            },
-                      icon: Icons.create_new_folder_outlined,
-                      label: AppStrings.mapSavePlaceCategoryNew,
-                    ),
-                  ],
-                ),
-              ),
-              actions: [
-                SizedBox(
-                  width: double.maxFinite,
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: actionPill(
-                          onPressed: () =>
-                              Navigator.of(ctx, rootNavigator: true).pop(),
-                          label: AppStrings.cancel,
-                        ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: actionPill(
-                          onPressed: () => Navigator.of(
-                            ctx,
-                            rootNavigator: true,
-                          ).pop('save'),
-                          label: AppStrings.mapSavePlaceSave,
-                          primary: true,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      places: _places,
+      groups: _groupsList,
+      initialGroup: _selected,
+      initialName: suggestedName,
+      title: AppStrings.mapSavePlaceTitle,
+      showPhoto: true,
     );
-
-    // Capturar datos YA; no usar ctx del diálogo. No dispose aún (ruta animando).
-    final name = nameController.text.trim();
-    final description = descController.text.trim();
-    final photoJpeg = photoBytes;
-    if (action == null) {
-      await _waitAfterDialogClosed();
-      nameController.dispose();
-      descController.dispose();
-      return;
-    }
-
-    final placeName = name.isEmpty ? 'Mi ubicación' : name;
-    final groupIdForSave = shareWithGroup ? destinationGroup?.id : null;
-    final wantGroup = shareWithGroup;
-    // GF-70: categoría válida en Solo yo (personal) y en grupo.
-    final categoryIdForSave = selectedCategoryId;
-
-    // Crítico (assert 6281): route deactivated → _dependents.isEmpty.
-    // Cero setState / MapLibre hasta que el diálogo termine de morir.
-    await _waitAfterDialogClosed();
-    nameController.dispose();
-    descController.dispose();
     if (!mounted) return;
+    if (form == null) return;
 
     void toast(String text, {int seconds = 4}) {
       GpsFmraApp.messengerKey.currentState?.showSnackBar(
@@ -2624,9 +2091,8 @@ class _MapShellScreenState extends State<MapShellScreen>
       );
     }
 
-    if (action != 'save') return;
-
-    if (wantGroup && (groupIdForSave == null || groupIdForSave.isEmpty)) {
+    if (form.shareWithGroup &&
+        (form.groupId == null || form.groupId!.trim().isEmpty)) {
       toast(AppStrings.mapSavePlaceNeedGroup);
       return;
     }
@@ -2637,18 +2103,18 @@ class _MapShellScreenState extends State<MapShellScreen>
 
     try {
       debugPrint(
-        'named_places save: name=$placeName share=$wantGroup '
-        'group=$groupIdForSave category=$categoryIdForSave '
-        'lat=$lat lon=$lon photo=${photoJpeg != null}',
+        'named_places save: name=${form.name} share=${form.shareWithGroup} '
+        'group=${form.groupId} category=${form.categoryId} '
+        'lat=$lat lon=$lon photo=${form.photoJpeg != null}',
       );
       final created = await _places.createWithOptionalPhoto(
-        name: placeName,
+        name: form.name,
         lat: lat,
         lon: lon,
-        groupId: groupIdForSave,
-        description: description.isEmpty ? null : description,
-        categoryId: categoryIdForSave,
-        photoJpeg: photoJpeg,
+        groupId: form.groupId,
+        description: form.description.isEmpty ? null : form.description,
+        categoryId: form.categoryId,
+        photoJpeg: form.photoJpeg,
       );
       debugPrint('named_places save ok id=${created.id}');
       // Lista en memoria; NO setState aquí (_namedPlaces no pinta Flutter UI).
@@ -2657,7 +2123,7 @@ class _MapShellScreenState extends State<MapShellScreen>
         ..._namedPlaces.where((p) => p.id != created.id),
       ];
       toast(
-        wantGroup
+        form.shareWithGroup
             ? AppStrings.mapSavePlaceShared
             : AppStrings.mapSavePlaceSaved,
       );
