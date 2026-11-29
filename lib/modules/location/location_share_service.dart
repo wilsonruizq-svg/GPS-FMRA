@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -85,10 +86,12 @@ class LocationShareService {
 
   SupabaseClient get _sb => _client ?? supabase;
 
-  /// GF-18: historial máx. 1 punto / 5 min (sesión).
+  /// GF-18/GF-76: historial — intervalo base 5 min; movimiento grande antes.
   static const historyMinInterval = Duration(minutes: 5);
-  /// ~5–6 m en ecuador; evita spam si el GPS no se mueve.
-  static const historyCoordEpsilonDeg = 0.00005;
+  /// Tras el intervalo, omitir si casi no se movió (~8 m).
+  static const historyStaticMaxMeters = 8.0;
+  /// Dentro del intervalo: igual grabar si viajó ≥ esto (trayecto).
+  static const historySignificantMoveMeters = 50.0;
 
   static DateTime? _lastHistoryAtUtc;
   static double? _lastHistoryLat;
@@ -100,7 +103,22 @@ class LocationShareService {
     return id;
   }
 
-  /// true si conviene append a `location_history` (intervalo + dedupe coords).
+  /// Distancia aproximada en metros (haversine).
+  static double historyDistanceMeters({
+    required double lat1,
+    required double lon1,
+    required double lat2,
+    required double lon2,
+  }) {
+    return Geolocator.distanceBetween(lat1, lon1, lat2, lon2);
+  }
+
+  /// true si conviene append a `location_history`.
+  ///
+  /// Reglas GF-76:
+  /// - Primer punto de sesión → sí.
+  /// - Movimiento ≥ [historySignificantMoveMeters] → sí (aunque < 5 min).
+  /// - Tras ≥ 5 min → sí solo si se movió > [historyStaticMaxMeters].
   static bool shouldAppendHistorySample({
     required double lat,
     required double lon,
@@ -108,19 +126,42 @@ class LocationShareService {
   }) {
     final now = nowUtc ?? DateTime.now().toUtc();
     final lastAt = _lastHistoryAtUtc;
-    if (lastAt != null && now.difference(lastAt) < historyMinInterval) {
-      return false;
-    }
     final lastLat = _lastHistoryLat;
     final lastLon = _lastHistoryLon;
-    if (lastLat != null && lastLon != null) {
-      final dLat = (lat - lastLat).abs();
-      final dLon = (lon - lastLon).abs();
-      if (dLat < historyCoordEpsilonDeg && dLon < historyCoordEpsilonDeg) {
-        return false;
-      }
+    if (lastAt == null || lastLat == null || lastLon == null) {
+      return true;
     }
-    return true;
+    final meters = historyDistanceMeters(
+      lat1: lastLat,
+      lon1: lastLon,
+      lat2: lat,
+      lon2: lon,
+    );
+    if (meters >= historySignificantMoveMeters) {
+      return true;
+    }
+    if (now.difference(lastAt) < historyMinInterval) {
+      return false;
+    }
+    return meters > historyStaticMaxMeters;
+  }
+
+  /// Solo tests: limpia el throttle en memoria de la sesión.
+  @visibleForTesting
+  static void resetHistorySampleMemoryForTest() {
+    _lastHistoryAtUtc = null;
+    _lastHistoryLat = null;
+    _lastHistoryLon = null;
+  }
+
+  /// Solo tests: fija el último punto de historial en memoria.
+  @visibleForTesting
+  static void rememberHistorySampleForTest({
+    required double lat,
+    required double lon,
+    required DateTime atUtc,
+  }) {
+    _rememberHistorySample(lat: lat, lon: lon, atUtc: atUtc);
   }
 
   static void _rememberHistorySample({
@@ -225,13 +266,25 @@ class LocationShareService {
     }
 
     try {
-      await _sb.from('location_history').insert({
-        'user_id': _uid,
-        'lat': pos.latitude,
-        'lon': pos.longitude,
-        'accuracy_m': pos.accuracy.isFinite ? pos.accuracy : null,
-        'recorded_at': now.toIso8601String(),
-      });
+      // GF-76: una fila por grupo (no historial global cruzado).
+      final groupIds = await _activeMembershipGroupIds();
+      if (groupIds.isEmpty) return;
+      final accuracy =
+          pos.accuracy.isFinite ? pos.accuracy : null;
+      final recordedAt = now.toIso8601String();
+      final rows = groupIds
+          .map(
+            (gid) => {
+              'user_id': _uid,
+              'group_id': gid,
+              'lat': pos.latitude,
+              'lon': pos.longitude,
+              'accuracy_m': accuracy,
+              'recorded_at': recordedAt,
+            },
+          )
+          .toList();
+      await _sb.from('location_history').insert(rows);
       _rememberHistorySample(
         lat: pos.latitude,
         lon: pos.longitude,
@@ -242,11 +295,17 @@ class LocationShareService {
     }
   }
 
+  /// Ventana de consulta historial (GF-76): ≥ 30 días.
+  static const historyQueryHours = 30 * 24; // 720
+  static const historyQueryLimit = 2000;
+  static const historyQueryHoursMax = 30 * 24; // 720
+  static const historyQueryLimitMax = 5000;
+
   /// Historial reciente **propio** (auth.uid) del grupo.
   Future<List<HistoryPoint>> fetchOwnHistory({
     required String groupId,
-    int hours = 24,
-    int limit = 200,
+    int hours = historyQueryHours,
+    int limit = historyQueryLimit,
   }) async {
     final uid = _uid;
     return fetchMemberHistory(
@@ -263,8 +322,8 @@ class LocationShareService {
   Future<List<HistoryPoint>> fetchMemberHistory({
     required String groupId,
     required String userId,
-    int hours = 24,
-    int limit = 200,
+    int hours = historyQueryHours,
+    int limit = historyQueryLimit,
     bool forceOwnOnlyFallback = false,
   }) async {
     final uid = _uid;
@@ -323,8 +382,8 @@ class LocationShareService {
   /// @deprecated Usar [fetchOwnHistory] / [fetchMemberHistory].
   Future<List<HistoryPoint>> fetchGroupHistory({
     required String groupId,
-    int hours = 24,
-    int limit = 200,
+    int hours = historyQueryHours,
+    int limit = historyQueryLimit,
   }) =>
       fetchOwnHistory(groupId: groupId, hours: hours, limit: limit);
 
@@ -335,21 +394,21 @@ class LocationShareService {
   }) async {
     try {
       final uid = _uid;
-      final since = DateTime.now()
-          .toUtc()
-          .subtract(Duration(hours: hours.clamp(1, 72)));
-      final rows = await _sb
+      final since = DateTime.now().toUtc().subtract(
+            Duration(hours: hours.clamp(1, historyQueryHoursMax)),
+          );
+      var query = _sb
           .from('location_history')
           .select('id, user_id, lat, lon, accuracy_m, recorded_at')
           .eq('user_id', uid)
-          .gte('recorded_at', since.toIso8601String())
+          .gte('recorded_at', since.toIso8601String());
+      if (groupId.isNotEmpty) {
+        query = query.eq('group_id', groupId);
+      }
+      final rows = await query
           .order('recorded_at', ascending: false)
-          .limit(limit.clamp(1, 500));
-      // groupId se valida en el caller (selector); RLS own-only basta.
-      // Si hace falta pertenencia, el RPC es el camino preferido.
-      final points = _mapHistoryRows(rows, onlyUserId: uid);
-      if (groupId.isEmpty) return points;
-      return points;
+          .limit(limit.clamp(1, historyQueryLimitMax));
+      return _mapHistoryRows(rows, onlyUserId: uid);
     } catch (_) {
       return const [];
     }

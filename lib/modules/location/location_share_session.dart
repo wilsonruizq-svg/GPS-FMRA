@@ -11,18 +11,22 @@ import 'location_share_service.dart';
 /// Publicación GPS al servidor mientras la sesión en [AppShell] está activa.
 ///
 /// GF-65: el stream ya no vive en [MapShellScreen]; cambiar pestaña no detiene
-/// los fixes hacia `location_updates` si hay grupo activo y consentimiento ON.
+/// los fixes hacia `location_updates` si hay consentimiento ON.
 ///
 /// GF-67: el dropdown del mapa solo elige qué grupo se **muestra** (pines de
 /// otros). La propia posición se publica una vez (`location_updates` por
 /// user_id) y el consentimiento RLS se activa en **todos** los grupos donde
 /// el usuario es miembro (share activo), no solo en el seleccionado.
+///
+/// GF-76: el loop arranca en [attach] con membresías (no espera al mapa).
+/// Sin grupo de UI aún se publica live + historial. Background: pide upgrade
+/// a permiso "siempre" cuando el OS lo permite (manifiesto background).
 class LocationShareSession {
   LocationShareSession._();
 
   static final LocationShareSession instance = LocationShareSession._();
 
-  static const _publishHeartbeat = Duration(seconds: 8);
+  static const _publishHeartbeat = Duration(seconds: 2);
   /// GF-74: cache corto; el timer de consents cubre Grupo W aunque el
   /// dropdown del mapa se quede en el grupo creado (Grupo M).
   static const _consentCacheTtl = Duration(seconds: 20);
@@ -34,8 +38,8 @@ class LocationShareSession {
   /// Último fix propio aceptado (mapa u otros listeners).
   final ValueNotifier<MemberLocation?> selfFix = ValueNotifier(null);
 
-  /// Grupo seleccionado en el mapa (UI). No limita a qué grupos se publica.
-  String? _activeGroupId;
+  /// Grupo seleccionado en el mapa (UI / pines ajenos). No bloquea publicación.
+  String? _mapGroupId;
   Timer? _publishTimer;
   Timer? _consentTimer;
   StreamSubscription<Position>? _positionSub;
@@ -46,12 +50,12 @@ class LocationShareSession {
   bool? _cachedCanPublish;
   DateTime? _cachedCanPublishAt;
   bool _sessionActive = false;
+  bool _bootstrapping = false;
 
   void attach() {
     _sessionActive = true;
-    if (_activeGroupId != null && _positionSub == null) {
-      restartLoop();
-    }
+    // GF-76: no esperar a que el mapa llame setActiveGroup.
+    unawaited(_bootstrapPublishLoop());
   }
 
   void detach() {
@@ -60,22 +64,17 @@ class LocationShareSession {
     selfFix.value = null;
   }
 
-  /// Marca el grupo del mapa (UI / pines ajenos). Arranca el loop GPS si hace
-  /// falta; al **cambiar** de grupo no reinicia el stream — solo refresca
-  /// consentimientos en todos los grupos (GF-67).
+  /// Marca el grupo del mapa (UI / pines ajenos). No detiene el loop si el
+  /// grupo es null: la publicación sigue con membresías (GF-76).
   void setActiveGroup(String? groupId) {
     final id = groupId?.trim();
-    if (id == null || id.isEmpty) {
-      _activeGroupId = null;
-      stopLoop();
-      return;
-    }
-    final changed = _activeGroupId != id;
-    _activeGroupId = id;
+    final normalized = (id == null || id.isEmpty) ? null : id;
+    final changed = _mapGroupId != normalized;
+    _mapGroupId = normalized;
     if (!_sessionActive) return;
 
     if (_positionSub == null) {
-      restartLoop();
+      unawaited(_bootstrapPublishLoop());
       return;
     }
     if (changed) {
@@ -86,10 +85,25 @@ class LocationShareSession {
   }
 
   void onAppResumed() {
-    if (!_sessionActive || _activeGroupId == null) return;
+    if (!_sessionActive) return;
     _cachedCanPublish = null;
     _cachedCanPublishAt = null;
+    if (_positionSub == null) {
+      unawaited(_bootstrapPublishLoop());
+      return;
+    }
+    unawaited(LocationKeepAlive.startNativeKeepAlive());
     unawaited(publishFromFix(force: true));
+  }
+
+  /// App minimizada / pantalla off: **no** detiene stream ni timers.
+  /// Reafirma FGS nativo para que ColorOS no mate el proceso.
+  void onAppBackgrounded() {
+    if (!_sessionActive) return;
+    unawaited(LocationKeepAlive.startNativeKeepAlive());
+    if (_positionSub == null) {
+      unawaited(_bootstrapPublishLoop());
+    }
   }
 
   /// GF-74: tras crear/unirse a un grupo, refresca consents de **todas**
@@ -99,7 +113,9 @@ class LocationShareSession {
     _cachedCanPublishAt = null;
     if (!_sessionActive) return;
     unawaited(_refreshAllGroupConsents());
-    if (_activeGroupId != null) {
+    if (_positionSub == null) {
+      unawaited(_bootstrapPublishLoop());
+    } else {
       unawaited(publishFromFix(force: true));
     }
   }
@@ -113,6 +129,24 @@ class LocationShareSession {
     _positionSub = null;
   }
 
+  /// Arranca stream + heartbeat si hay sesión y (idealmente) membresías.
+  Future<void> _bootstrapPublishLoop() async {
+    if (!_sessionActive || _bootstrapping) return;
+    if (_positionSub != null) {
+      unawaited(publishFromFix(force: true));
+      return;
+    }
+    _bootstrapping = true;
+    try {
+      // Best-effort: activa consents aunque el mapa aún no eligió grupo.
+      await _refreshAllGroupConsents();
+      if (!_sessionActive) return;
+      restartLoop();
+    } finally {
+      _bootstrapping = false;
+    }
+  }
+
   void restartLoop() {
     stopLoop();
     _lastAcceptedFix = null;
@@ -121,15 +155,14 @@ class LocationShareSession {
     _cachedCanPublish = null;
     _cachedCanPublishAt = null;
 
-    final groupId = _activeGroupId;
-    if (!_sessionActive || groupId == null) return;
+    if (!_sessionActive) return;
 
-    // GF-67/74: consent en todos los grupos con membresía, no solo [groupId].
+    // GF-67/74: consent en todos los grupos con membresía.
     unawaited(_refreshAllGroupConsents());
 
     unawaited(
       _ensureOsPermission().then((granted) {
-        if (!granted || !_sessionActive || _activeGroupId != groupId) return;
+        if (!granted || !_sessionActive) return;
         unawaited(LocationKeepAlive.startNativeKeepAlive());
         unawaited(LocationKeepAlive.maybeRequestBatteryExemptionOnce());
         _positionSub = Geolocator.getPositionStream(
@@ -163,9 +196,12 @@ class LocationShareSession {
     if (defaultTargetPlatform == TargetPlatform.android) {
       return AndroidSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 8,
-        intervalDuration: const Duration(seconds: 5),
-        maxUpdateAge: const Duration(seconds: 20),
+        // 0: el FGS debe entregar fixes aunque esté quieto (timers Dart
+        // a menudo se congelan en background OEM).
+        distanceFilter: 0,
+        intervalDuration: const Duration(seconds: 2),
+        // GF-76: permitir fixes un poco más viejos en background OEM.
+        maxUpdateAge: const Duration(seconds: 60),
         foregroundNotificationConfig: const ForegroundNotificationConfig(
           notificationTitle: LocationKeepAlive.fgsTitle,
           notificationText: LocationKeepAlive.fgsBody,
@@ -182,19 +218,34 @@ class LocationShareSession {
     if (defaultTargetPlatform == TargetPlatform.iOS) {
       return AppleSettings(
         accuracy: LocationAccuracy.high,
-        distanceFilter: 8,
-        activityType: ActivityType.other,
-        pauseLocationUpdatesAutomatically: true,
+        distanceFilter: 0,
+        activityType: ActivityType.otherNavigation,
+        pauseLocationUpdatesAutomatically: false,
+        allowBackgroundLocationUpdates: true,
+        showBackgroundLocationIndicator: false,
       );
     }
     return const LocationSettings(
       accuracy: LocationAccuracy.high,
-      distanceFilter: 8,
+      distanceFilter: 0,
     );
   }
 
+  /// whileInUse o always. Si solo whileInUse, intenta upgrade a always
+  /// (requiere ACCESS_BACKGROUND_LOCATION en manifiesto).
   Future<bool> _ensureOsPermission() async {
-    final permission = await Geolocator.checkPermission();
+    var permission = await Geolocator.checkPermission();
+    if (permission == LocationPermission.denied) {
+      permission = await Geolocator.requestPermission();
+    }
+    if (permission == LocationPermission.whileInUse) {
+      // Segunda petición: en Android 10+ ofrece "Permitir todo el tiempo".
+      try {
+        permission = await Geolocator.requestPermission();
+      } catch (_) {}
+    }
+    // Producto: continuous background. whileInUse aún permite FGS, pero
+    // always es el objetivo; no bloqueamos publicación si solo whileInUse.
     return permission == LocationPermission.whileInUse ||
         permission == LocationPermission.always;
   }
@@ -230,14 +281,19 @@ class LocationShareSession {
       return _cachedCanPublish!;
     }
     try {
-      // GF-74: si el lote all-groups tarda/falla, aún intenta el grupo del
-      // mapa para no cortar la publicación live.
+      // GF-76: no depende del grupo del mapa; all-memberships basta.
       final allowed = await _locationShare
-          .canPublishForGroup(_activeGroupId ?? '')
+          .ensurePublishForAllMemberships()
           .timeout(const Duration(seconds: 15), onTimeout: () => false);
-      _cachedCanPublish = allowed;
+      // Fallback: si hay grupo de mapa, intenta al menos ese.
+      final ok = allowed ||
+          (_mapGroupId != null &&
+              await _locationShare
+                  .canPublishForGroup(_mapGroupId!)
+                  .timeout(const Duration(seconds: 10), onTimeout: () => false));
+      _cachedCanPublish = ok;
       _cachedCanPublishAt = now;
-      return allowed;
+      return ok;
     } catch (_) {
       return _cachedCanPublish ?? false;
     }
@@ -245,7 +301,6 @@ class LocationShareSession {
 
   Future<void> publishFromFix({required bool force}) async {
     if (_publishing || !_sessionActive) return;
-    if (_activeGroupId == null) return;
 
     final granted = await _ensureOsPermission();
     if (!granted) return;
@@ -295,6 +350,7 @@ class LocationShareSession {
     _publishing = true;
     try {
       // Un solo upsert por user_id; visibilidad por grupo = location_consents.
+      // Historial: insert cliente + trigger SQL (GF-76) con dedupe.
       await _locationShare
           .publishPosition(pos)
           .timeout(const Duration(seconds: 10));
