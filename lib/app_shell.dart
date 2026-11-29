@@ -20,8 +20,7 @@ import 'modules/settings/screens/settings_screen.dart';
 ///
 /// **No IndexedStack con MapLibre:** el platform view del mapa tapa Grupos
 /// (AppBar sí se ve; la lista queda en blanco). Solo montamos la pestaña activa.
-/// Publicación GPS: [LocationShareSession] en attach/detach (GF-65/GF-76);
-/// el loop ya no espera al mapa para publicar live/historial.
+/// Publicación GPS: [LocationShareSession] en attach/detach (GF-65), no en Mapa.
 class AppShell extends StatefulWidget {
   const AppShell({super.key});
 
