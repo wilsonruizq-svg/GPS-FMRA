@@ -500,6 +500,72 @@ class NamedPlacesService {
     );
   }
 
+  Future<NamedPlace?> getById(String id) async {
+    final placeId = id.trim();
+    if (placeId.isEmpty) return null;
+    try {
+      final rows = await _sb
+          .from('named_places')
+          .select(_placeSelect)
+          .eq('id', placeId)
+          .limit(1);
+      if (rows.isEmpty) return null;
+      return NamedPlace.fromMap(Map<String, dynamic>.from(rows.first as Map));
+    } catch (e) {
+      debugPrint('NamedPlacesService.getById: $e');
+      return null;
+    }
+  }
+
+  /// Actualiza nombre/detalle de un lugar propio (p. ej. captura rápida).
+  Future<NamedPlace> update({
+    required String id,
+    required String name,
+    String? description,
+    bool clearPendingEdit = false,
+  }) async {
+    final uid = _uid;
+    final placeId = id.trim();
+    final trimmed = name.trim();
+    if (placeId.isEmpty) {
+      throw ArgumentError('id vacío');
+    }
+    if (trimmed.isEmpty) {
+      throw ArgumentError('El nombre del lugar no puede estar vacío.');
+    }
+    if (trimmed.length > 80) {
+      throw ArgumentError('El nombre es demasiado largo (máx. 80).');
+    }
+    var desc = description?.trim();
+    if (clearPendingEdit && desc != null) {
+      // Quita marcador on-device si quedó en description.
+      const marker = '__pending_edit__';
+      if (desc.startsWith(marker)) {
+        desc = desc.substring(marker.length).trim();
+      }
+    }
+    if (desc != null && desc.length > 280) {
+      throw ArgumentError('La descripción es demasiado larga (máx. 280).');
+    }
+
+    final payload = <String, dynamic>{
+      'name': trimmed,
+      'description': (desc != null && desc.isNotEmpty) ? desc : null,
+    };
+
+    final rows = await _sb
+        .from('named_places')
+        .update(payload)
+        .eq('id', placeId)
+        .eq('owner_id', uid)
+        .select(_placeSelect)
+        .limit(1);
+    if (rows.isEmpty) {
+      throw StateError('No se pudo actualizar el lugar.');
+    }
+    return NamedPlace.fromMap(Map<String, dynamic>.from(rows.first as Map));
+  }
+
   Future<void> delete(String id) async {
     final uid = _uid;
     try {
