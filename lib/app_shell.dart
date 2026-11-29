@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'app.dart';
+import 'core/diag/gf77_diag.dart';
 import 'core/l10n/app_strings.dart';
 import 'core/theme/app_theme.dart';
 import 'modules/chat/chat_alert_service.dart';
@@ -60,6 +61,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    gf77Diag('lifecycle $state');
     if (state == AppLifecycleState.resumed) {
       unawaited(ChatAlertService.instance.onForeground());
       LocationShareSession.instance.onAppResumed();
