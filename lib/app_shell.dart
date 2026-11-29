@@ -63,14 +63,16 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // GF-76: nunca pausar el loop GPS en Android al ir a background.
     // Solo reforzar keep-alive; detach solo al salir de AppShell (logout).
+    // `inactive` no cuenta como background: lo disparan diálogos del sistema
+    // (permisos, IME) y reaccionar ahí reinicia el loop en bucle (GF-77).
     switch (state) {
       case AppLifecycleState.resumed:
         unawaited(ChatAlertService.instance.onForeground());
         LocationShareSession.instance.onAppResumed();
-      case AppLifecycleState.inactive:
       case AppLifecycleState.hidden:
       case AppLifecycleState.paused:
         LocationShareSession.instance.onAppBackgrounded();
+      case AppLifecycleState.inactive:
       case AppLifecycleState.detached:
         break;
     }
