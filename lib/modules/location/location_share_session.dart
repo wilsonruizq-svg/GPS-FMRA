@@ -247,16 +247,7 @@ class LocationShareSession {
       gf77Diag('session requestPermission (from=denied)');
       permission = await Geolocator.requestPermission();
     }
-    if (permission == LocationPermission.whileInUse) {
-      // Segunda petición: en Android 10+ ofrece "Permitir todo el tiempo".
-      gf77Diag('session requestPermission (from=whileInUse, upgrade always)');
-      try {
-        permission = await Geolocator.requestPermission();
-      } catch (e) {
-        gf77Diag('session requestPermission error $e');
-      }
-      gf77Diag('session requestPermission result=$permission');
-    }
+    // diagJ: sin upgrade automático whileInUse → always (no se pide de nuevo).
     // Producto: continuous background. whileInUse aún permite FGS, pero
     // always es el objetivo; no bloqueamos publicación si solo whileInUse.
     return permission == LocationPermission.whileInUse ||
