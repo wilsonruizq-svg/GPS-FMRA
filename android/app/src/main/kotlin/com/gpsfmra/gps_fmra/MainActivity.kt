@@ -21,6 +21,11 @@ class MainActivity : FlutterFragmentActivity() {
     consumeQuickAction(intent)
   }
 
+  override fun onResume() {
+    super.onResume()
+    QuickActionsWidgetProvider.refreshAll(applicationContext)
+  }
+
   override fun onNewIntent(intent: Intent) {
     super.onNewIntent(intent)
     setIntent(intent)
