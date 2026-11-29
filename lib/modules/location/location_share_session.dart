@@ -92,6 +92,13 @@ class LocationShareSession {
     unawaited(publishFromFix(force: true));
   }
 
+  /// App minimizada / pantalla off: **no** detiene stream ni timers.
+  /// Reafirma FGS nativo para que ColorOS no mate el proceso.
+  void onAppBackgrounded() {
+    if (!_sessionActive) return;
+    unawaited(LocationKeepAlive.startNativeKeepAlive());
+  }
+
   /// GF-74: tras crear/unirse a un grupo, refresca consents de **todas**
   /// las membresías (el dropdown del mapa no debe ser el único camino).
   void notifyMembershipsChanged() {

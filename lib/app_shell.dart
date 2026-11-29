@@ -66,6 +66,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
       unawaited(ChatAlertService.instance.onForeground());
       LocationShareSession.instance.onAppResumed();
     }
+    // diagG: solo la pieza GF-76 «onAppBackgrounded en inactive».
+    if (state == AppLifecycleState.inactive) {
+      LocationShareSession.instance.onAppBackgrounded();
+    }
   }
 
   void _onMapFocusRequested() {
