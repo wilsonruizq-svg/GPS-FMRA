@@ -356,7 +356,7 @@ abstract final class AppStrings {
   static const settingsProfileTap = 'Editar nombre, teléfono y foto';
   static const settingsSignOut = 'Cerrar sesión';
   static const settingsAbout = 'Acerca de GPS-FMRA';
-  static const settingsVersion = 'Versión 1.2.6-diagPermiso — diagnóstico';
+  static const settingsVersion = 'Versión 1.2.6-diagD (3s) — diagnóstico';
   /// Prefijo ES para caducidad / fin demo bajo la versión (GF-73).
   static const settingsLicenseExpiresPrefix = 'Caduca:';
   static const settingsLicenseNoExpiry = 'Sin caducidad';
