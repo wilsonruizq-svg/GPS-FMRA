@@ -17,11 +17,6 @@ class BootReceiver : BroadcastReceiver() {
     ) {
       return
     }
-    val app = context.applicationContext
-    KeepAliveService.start(app, launchApp = true)
-    // GF-77: reprogramar recordatorio de borradores tras reinicio.
-    if (DraftReminderScheduler.isEnabled(app)) {
-      DraftReminderScheduler.schedule(app, DraftReminderScheduler.FIRST_DELAY_MS)
-    }
+    KeepAliveService.start(context.applicationContext, launchApp = true)
   }
 }

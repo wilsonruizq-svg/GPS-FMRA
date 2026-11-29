@@ -13,12 +13,7 @@ import 'modules/groups/widgets/exit_pin_dialog.dart';
 import 'modules/location/location_share_session.dart';
 import 'modules/map/map_place_focus.dart';
 import 'modules/map/screens/map_shell_screen.dart';
-import 'modules/places/edit_named_place_dialog.dart';
 import 'modules/places/named_places_service.dart';
-import 'modules/quick_actions/pending_edit_store.dart';
-import 'modules/quick_actions/quick_actions_bridge.dart';
-import 'modules/quick_actions/quick_actions_controller.dart';
-import 'modules/quick_actions/quick_capture_service.dart';
 import 'modules/settings/screens/settings_screen.dart';
 
 /// Navegación principal post-login: mapa, grupos, ajustes.
@@ -38,11 +33,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int _index = 0;
   final _exitPin = ExitPinService();
   bool _exitGateBusy = false;
-  bool _quickBusy = false;
-  StreamSubscription<String>? _quickSub;
-  final _places = NamedPlacesService();
-  final _pendingStore = PendingEditStore();
-  final _capture = QuickCaptureService();
 
   static const _titles = [
     AppStrings.mapTitle,
@@ -58,17 +48,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     unawaited(ChatAlertService.instance.start());
     LocationShareSession.instance.attach();
     MapPlaceFocus.revision.addListener(_onMapFocusRequested);
-    final bridge = QuickActionsBridge.instance;
-    bridge.ensureListening();
-    _quickSub = bridge.actions.listen(_routeNativeQuickAction);
-    unawaited(_consumeNativeQuickAction());
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     MapPlaceFocus.revision.removeListener(_onMapFocusRequested);
-    unawaited(_quickSub?.cancel());
     LocationShareSession.instance.detach();
     unawaited(ChatAlertService.instance.stop());
     super.dispose();
@@ -76,19 +61,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // GF-76: nunca pausar el loop GPS en Android al ir a background.
-    // Solo reforzar keep-alive; detach solo al salir de AppShell (logout).
-    switch (state) {
-      case AppLifecycleState.resumed:
-        unawaited(ChatAlertService.instance.onForeground());
-        LocationShareSession.instance.onAppResumed();
-        unawaited(_consumeNativeQuickAction());
-      case AppLifecycleState.inactive:
-      case AppLifecycleState.hidden:
-      case AppLifecycleState.paused:
-        LocationShareSession.instance.onAppBackgrounded();
-      case AppLifecycleState.detached:
-        break;
+    if (state == AppLifecycleState.resumed) {
+      unawaited(ChatAlertService.instance.onForeground());
+      LocationShareSession.instance.onAppResumed();
     }
   }
 
@@ -99,107 +74,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
     ChatAlertService.instance.setShellTabIndex(0);
     unawaited(ChatAlertService.instance.ensureRunning());
-  }
-
-  Future<void> _consumeNativeQuickAction() async {
-    final raw = await QuickActionsBridge.instance.takePendingAction();
-    if (raw == null || !mounted) return;
-    await _routeNativeQuickAction(raw);
-  }
-
-  Future<void> _routeNativeQuickAction(String raw) async {
-    final kind = QuickActionsController.parseKind(raw);
-    if (kind == null || !mounted || _quickBusy) return;
-    _quickBusy = true;
-    try {
-      switch (kind) {
-        case QuickActionKind.sos:
-          await _routeSosToMap();
-        case QuickActionKind.capture:
-          await _handleCaptureShortcut();
-        case QuickActionKind.editDraft:
-          await _handleEditDraft();
-      }
-    } finally {
-      _quickBusy = false;
-    }
-  }
-
-  Future<void> _routeSosToMap() async {
-    if (!mounted) return;
-    if (_index != 0) {
-      setState(() => _index = 0);
-      ChatAlertService.instance.setShellTabIndex(0);
-      unawaited(ChatAlertService.instance.ensureRunning());
-    }
-    GpsFmraApp.messengerKey.currentState?.showSnackBar(
-      const SnackBar(content: Text(AppStrings.quickSosFromShortcut)),
-    );
-    // MapShellScreen escucha y ejecuta el mismo flujo de confirmación SOS.
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      QuickActionsController.requestSos();
-    });
-  }
-
-  Future<void> _handleCaptureShortcut() async {
-    if (!mounted) return;
-    try {
-      await _capture.captureAndSaveDraft();
-      if (!mounted) return;
-      GpsFmraApp.messengerKey.currentState?.showSnackBar(
-        const SnackBar(content: Text(AppStrings.quickCaptureSaved)),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      final msg = e is StateError ? e.message : AppStrings.quickCaptureError;
-      GpsFmraApp.messengerKey.currentState?.showSnackBar(
-        SnackBar(content: Text(msg)),
-      );
-    }
-  }
-
-  Future<void> _handleEditDraft({String? placeId}) async {
-    if (!mounted) return;
-    unawaited(
-      QuickActionsBridge.instance.speakDraftReminder(
-        text: AppStrings.quickDraftReminderSpeak,
-      ),
-    );
-
-    NamedPlace? place;
-    final explicit = placeId?.trim();
-    if (explicit != null && explicit.isNotEmpty) {
-      place = await _places.getById(explicit);
-    }
-    if (place == null) {
-      final ids = await _pendingStore.listIds();
-      for (final id in ids) {
-        place = await _places.getById(id);
-        if (place != null) break;
-      }
-    }
-    if (!mounted) return;
-    if (place == null) {
-      await _pendingStore.clear();
-      await QuickActionsBridge.instance.cancelDraftReminder();
-      GpsFmraApp.messengerKey.currentState?.showSnackBar(
-        const SnackBar(content: Text(AppStrings.quickEditDraftEmpty)),
-      );
-      return;
-    }
-
-    final updated = await showEditNamedPlaceDialog(
-      context: context,
-      place: place,
-      places: _places,
-      store: _pendingStore,
-    );
-    if (!mounted) return;
-    if (updated != null) {
-      GpsFmraApp.messengerKey.currentState?.showSnackBar(
-        const SnackBar(content: Text(AppStrings.mapSavePlaceSaved)),
-      );
-    }
   }
 
   void _onTabSelected(int i) {

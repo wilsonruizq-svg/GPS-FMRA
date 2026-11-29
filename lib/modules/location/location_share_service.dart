@@ -266,25 +266,13 @@ class LocationShareService {
     }
 
     try {
-      // GF-76: una fila por grupo (no historial global cruzado).
-      final groupIds = await _activeMembershipGroupIds();
-      if (groupIds.isEmpty) return;
-      final accuracy =
-          pos.accuracy.isFinite ? pos.accuracy : null;
-      final recordedAt = now.toIso8601String();
-      final rows = groupIds
-          .map(
-            (gid) => {
-              'user_id': _uid,
-              'group_id': gid,
-              'lat': pos.latitude,
-              'lon': pos.longitude,
-              'accuracy_m': accuracy,
-              'recorded_at': recordedAt,
-            },
-          )
-          .toList();
-      await _sb.from('location_history').insert(rows);
+      await _sb.from('location_history').insert({
+        'user_id': _uid,
+        'lat': pos.latitude,
+        'lon': pos.longitude,
+        'accuracy_m': pos.accuracy.isFinite ? pos.accuracy : null,
+        'recorded_at': now.toIso8601String(),
+      });
       _rememberHistorySample(
         lat: pos.latitude,
         lon: pos.longitude,
@@ -295,17 +283,11 @@ class LocationShareService {
     }
   }
 
-  /// Ventana de consulta historial (GF-76): ≥ 30 días.
-  static const historyQueryHours = 30 * 24; // 720
-  static const historyQueryLimit = 2000;
-  static const historyQueryHoursMax = 30 * 24; // 720
-  static const historyQueryLimitMax = 5000;
-
   /// Historial reciente **propio** (auth.uid) del grupo.
   Future<List<HistoryPoint>> fetchOwnHistory({
     required String groupId,
-    int hours = historyQueryHours,
-    int limit = historyQueryLimit,
+    int hours = 24,
+    int limit = 200,
   }) async {
     final uid = _uid;
     return fetchMemberHistory(
@@ -322,8 +304,8 @@ class LocationShareService {
   Future<List<HistoryPoint>> fetchMemberHistory({
     required String groupId,
     required String userId,
-    int hours = historyQueryHours,
-    int limit = historyQueryLimit,
+    int hours = 24,
+    int limit = 200,
     bool forceOwnOnlyFallback = false,
   }) async {
     final uid = _uid;
@@ -382,8 +364,8 @@ class LocationShareService {
   /// @deprecated Usar [fetchOwnHistory] / [fetchMemberHistory].
   Future<List<HistoryPoint>> fetchGroupHistory({
     required String groupId,
-    int hours = historyQueryHours,
-    int limit = historyQueryLimit,
+    int hours = 24,
+    int limit = 200,
   }) =>
       fetchOwnHistory(groupId: groupId, hours: hours, limit: limit);
 
@@ -394,21 +376,21 @@ class LocationShareService {
   }) async {
     try {
       final uid = _uid;
-      final since = DateTime.now().toUtc().subtract(
-            Duration(hours: hours.clamp(1, historyQueryHoursMax)),
-          );
-      var query = _sb
+      final since = DateTime.now()
+          .toUtc()
+          .subtract(Duration(hours: hours.clamp(1, 72)));
+      final rows = await _sb
           .from('location_history')
           .select('id, user_id, lat, lon, accuracy_m, recorded_at')
           .eq('user_id', uid)
-          .gte('recorded_at', since.toIso8601String());
-      if (groupId.isNotEmpty) {
-        query = query.eq('group_id', groupId);
-      }
-      final rows = await query
+          .gte('recorded_at', since.toIso8601String())
           .order('recorded_at', ascending: false)
-          .limit(limit.clamp(1, historyQueryLimitMax));
-      return _mapHistoryRows(rows, onlyUserId: uid);
+          .limit(limit.clamp(1, 500));
+      // groupId se valida en el caller (selector); RLS own-only basta.
+      // Si hace falta pertenencia, el RPC es el camino preferido.
+      final points = _mapHistoryRows(rows, onlyUserId: uid);
+      if (groupId.isEmpty) return points;
+      return points;
     } catch (_) {
       return const [];
     }

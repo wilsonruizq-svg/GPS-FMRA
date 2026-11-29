@@ -30,7 +30,6 @@ import '../../places/external_map_links.dart';
 import '../../places/named_places_service.dart';
 import '../../places/whatsapp_share.dart';
 import '../../profiles/avatar_compress.dart';
-import '../../quick_actions/quick_actions_controller.dart';
 import '../../sos/sos_audio_access.dart';
 import '../../sos/sos_audio_recorder.dart';
 import '../../sos/sos_service.dart';
@@ -63,7 +62,7 @@ class _MapShellScreenState extends State<MapShellScreen>
 
   /// GF-74: poll corto para pines ajenos si Realtime falla o RLS tarda.
   /// (El dropdown solo hace fetch al cambiar; sin esto el pin queda stale.)
-  static const _pollInterval = Duration(seconds: 2);
+  static const _pollInterval = Duration(seconds: 5);
   static const _sosPollInterval = Duration(seconds: 5);
 
   final _groups = GroupsService();
@@ -142,7 +141,6 @@ class _MapShellScreenState extends State<MapShellScreen>
     WidgetsBinding.instance.addObserver(this);
     _selfFixListener = _onShareSessionSelfFix;
     LocationShareSession.instance.selfFix.addListener(_selfFixListener!);
-    QuickActionsController.revision.addListener(_onQuickSosRequested);
     _sosPeerPlayerSub = _sosPeerPlayer.playerStateStream.listen((state) {
       if (state.processingState == ProcessingState.completed) {
         if (!mounted) return;
@@ -154,13 +152,11 @@ class _MapShellScreenState extends State<MapShellScreen>
     });
     _resolveInitialCamera();
     _load();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _onQuickSosRequested());
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    QuickActionsController.revision.removeListener(_onQuickSosRequested);
     _highlightClearTimer?.cancel();
     final listener = _selfFixListener;
     if (listener != null) {
@@ -173,14 +169,6 @@ class _MapShellScreenState extends State<MapShellScreen>
     unawaited(_sosPeerPlayer.dispose());
     _mapController = null;
     super.dispose();
-  }
-
-  /// GF-77: atajo/widget SOS → mismo diálogo de confirmación in-app.
-  void _onQuickSosRequested() {
-    if (!mounted) return;
-    final req = QuickActionsController.takeIf(QuickActionKind.sos);
-    if (req == null) return;
-    unawaited(_onSosPressed());
   }
 
   Future<void> _stopSosPeerAudio() async {
