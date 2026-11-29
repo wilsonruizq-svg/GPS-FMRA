@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
+import '../../app.dart';
 import '../../core/l10n/app_strings.dart';
 import '../../core/theme/app_theme.dart';
 import '../groups/groups_service.dart';
@@ -50,6 +51,16 @@ Future<void> _waitAfterDialogClosed() async {
 ///
 /// Controllers fuera del [StatefulBuilder]; el guardado lo hace el caller
 /// **después** de cerrar (pop `'save'`). Sin hacks IME.
+BuildContext _dialogContext(BuildContext fallback) {
+  // Preferir overlay del Navigator raíz (aislado de MapShell/Groups setState).
+  final nav = GpsFmraApp.navigatorKey.currentState;
+  final overlayCtx = nav?.overlay?.context;
+  if (overlayCtx != null && overlayCtx.mounted) return overlayCtx;
+  final navCtx = nav?.context;
+  if (navCtx != null && navCtx.mounted) return navCtx;
+  return fallback;
+}
+
 Future<NamedPlaceFormResult?> showNamedPlaceFormDialog({
   required BuildContext context,
   required List<FamilyGroup> groups,
@@ -62,6 +73,7 @@ Future<NamedPlaceFormResult?> showNamedPlaceFormDialog({
   String title = AppStrings.mapSavePlaceTitle,
   bool showPhoto = true,
 }) async {
+  final dialogCtx = _dialogContext(context);
   final service = places ?? NamedPlacesService();
   final nameText = initialName?.trim();
   final nameController = TextEditingController(
@@ -166,7 +178,7 @@ Future<NamedPlaceFormResult?> showNamedPlaceFormDialog({
   Future<PlaceCategory?> promptCreateCategory({String? groupId}) async {
     final controller = TextEditingController();
     final name = await showDialog<String>(
-      context: context,
+      context: dialogCtx,
       useRootNavigator: true,
       barrierDismissible: true,
       builder: (ctx) => AlertDialog(
@@ -218,7 +230,7 @@ Future<NamedPlaceFormResult?> showNamedPlaceFormDialog({
   }
 
   final action = await showDialog<String>(
-    context: context,
+    context: dialogCtx,
     useRootNavigator: true,
     barrierDismissible: true,
     builder: (ctx) {

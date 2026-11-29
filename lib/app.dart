@@ -12,6 +12,10 @@ class GpsFmraApp extends StatelessWidget {
   /// Para snackbars globales (p. ej. alerta de chat fuera de la pantalla).
   static final messengerKey = GlobalKey<ScaffoldMessengerState>();
 
+  /// Navigator raíz: diálogos (Guarda/Editar) fuera del árbol que hace setState
+  /// por GPS/SOS, para no tumbar el IME.
+  static final navigatorKey = GlobalKey<NavigatorState>();
+
   @override
   Widget build(BuildContext context) {
     return MaterialApp(
@@ -19,6 +23,7 @@ class GpsFmraApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light,
       locale: const Locale('es'),
+      navigatorKey: navigatorKey,
       scaffoldMessengerKey: messengerKey,
       home: SplashScreen(supabaseReady: supabaseReady),
     );

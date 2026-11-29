@@ -77,6 +77,13 @@ class _MapShellScreenState extends State<MapShellScreen>
 
   MapLibreMapController? _mapController;
   bool _styleReady = false;
+  /// Preserva el State/platform view del mapa entre rebuilds del shell.
+  final GlobalKey<_PinnedMapLibreHostState> _mapHostKey =
+      GlobalKey<_PinnedMapLibreHostState>();
+  /// SOS / FAB / lista: ticks locales → no setState del shell (no recrea MapLibre).
+  final ValueNotifier<int> _sosUiTick = ValueNotifier<int>(0);
+  final ValueNotifier<int> _mapFabTick = ValueNotifier<int>(0);
+  final ValueNotifier<int> _locationsUiTick = ValueNotifier<int>(0);
   bool _didAutoCenter = false;
   bool _locating = false;
   bool _osLocationGranted = false;
@@ -171,8 +178,35 @@ class _MapShellScreenState extends State<MapShellScreen>
     unawaited(_sosPeerPlayerSub?.cancel());
     unawaited(_sosAudio.dispose());
     unawaited(_sosPeerPlayer.dispose());
+    _sosUiTick.dispose();
+    _mapFabTick.dispose();
+    _locationsUiTick.dispose();
     _mapController = null;
     super.dispose();
+  }
+
+  void _bumpSosUi() {
+    if (!mounted) return;
+    _sosUiTick.value++;
+  }
+
+  void _bumpMapFab() {
+    if (!mounted) return;
+    _mapFabTick.value++;
+  }
+
+  void _bumpLocationsUi() {
+    if (!mounted) return;
+    _locationsUiTick.value++;
+  }
+
+  bool _sameSosIds(List<SosEvent> a, List<SosEvent> b) {
+    if (identical(a, b)) return true;
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id) return false;
+    }
+    return true;
   }
 
   Future<void> _stopSosPeerAudio() async {
@@ -266,16 +300,16 @@ class _MapShellScreenState extends State<MapShellScreen>
     });
   }
 
-  /// Mutaciones de ubicación → marcadores MapLibre sin rebuild Flutter
-  /// (salvo si aparece/desaparece un uid, para el label de la lista).
+  /// Mutaciones de ubicación → solo MapLibre controller (+ tick de lista).
+  /// Nunca setState del shell: recreaba el platform view (tiles grises).
   void _applyLocationsMapOnly(void Function() mutate) {
     final before = _locationsByUser.keys.map(_normUid).toSet();
     mutate();
     final after = _locationsByUser.keys.map(_normUid).toSet();
     final keysChanged =
         before.length != after.length || !before.containsAll(after);
-    if (keysChanged && mounted) {
-      setState(() {});
+    if (keysChanged) {
+      _bumpLocationsUi();
     }
     unawaited(_syncMarkers());
   }
@@ -829,7 +863,10 @@ class _MapShellScreenState extends State<MapShellScreen>
         permission == LocationPermission.whileInUse ||
         permission == LocationPermission.always;
     if (mounted && granted != _osLocationGranted) {
-      setState(() => _osLocationGranted = granted);
+      _osLocationGranted = granted;
+      // Actualiza puck sin setState del shell (evita recrear MapLibre).
+      _mapHostKey.currentState?.setMyLocationEnabled(granted);
+      _bumpMapFab();
     }
     // Anti-secuestro: sin enlaces a Ajustes Android / sin enseñar GPS.
     if (!granted && mounted && showFeedback) {
@@ -997,7 +1034,8 @@ class _MapShellScreenState extends State<MapShellScreen>
     final controller = _mapController;
     if (controller == null) return;
 
-    setState(() => _locating = true);
+    _locating = true;
+    _bumpMapFab();
     try {
       final serviceEnabled = await Geolocator.isLocationServiceEnabled();
       if (!serviceEnabled) {
@@ -1037,7 +1075,10 @@ class _MapShellScreenState extends State<MapShellScreen>
         );
       }
     } finally {
-      if (mounted) setState(() => _locating = false);
+      if (mounted) {
+        _locating = false;
+        _bumpMapFab();
+      }
     }
   }
 
@@ -1114,7 +1155,9 @@ class _MapShellScreenState extends State<MapShellScreen>
 
     if (_selected == null) {
       if (_activeSos.isNotEmpty && mounted) {
-        setState(() => _activeSos = const []);
+        _activeSos = const [];
+        _sosAckProgress = null;
+        _bumpSosUi();
       }
       return;
     }
@@ -1221,10 +1264,9 @@ class _MapShellScreenState extends State<MapShellScreen>
     final group = _selected;
     if (group == null) {
       if (mounted && (_activeSos.isNotEmpty || _sosAckProgress != null)) {
-        setState(() {
-          _activeSos = const [];
-          _sosAckProgress = null;
-        });
+        _activeSos = const [];
+        _sosAckProgress = null;
+        _bumpSosUi();
       }
       if (_sosAudio.isRecording) {
         unawaited(_sosAudio.stop(upload: true));
@@ -1269,10 +1311,13 @@ class _MapShellScreenState extends State<MapShellScreen>
         }
       }
 
-      setState(() {
-        _activeSos = visible;
-        _sosAckProgress = progress;
-      });
+      final changed = !_sameSosIds(_activeSos, visible) ||
+          _sosAckProgress?.sosId != progress?.sosId ||
+          _sosAckProgress?.ackedCount != progress?.ackedCount ||
+          _sosAckProgress?.expectedCount != progress?.expectedCount;
+      _activeSos = visible;
+      _sosAckProgress = progress;
+      if (changed) _bumpSosUi();
       _syncSosAudioWithActive();
     } catch (_) {
       // Tabla aún no aplicada o red: no tumbar el mapa.
@@ -1340,7 +1385,8 @@ class _MapShellScreenState extends State<MapShellScreen>
     );
     if (confirmed != true || !mounted) return;
 
-    setState(() => _sosSending = true);
+    _sosSending = true;
+    _bumpMapFab();
     try {
       double? lat;
       double? lon;
@@ -1372,10 +1418,9 @@ class _MapShellScreenState extends State<MapShellScreen>
       // Si no hay otros miembros, resuelve de inmediato.
       unawaited(_sos.tryResolveIfAllAcked(event.id));
       // Banner inmediato en este teléfono (sin esperar poll/Realtime).
-      setState(() {
-        _activeSos = [event, ..._activeSos.where((e) => e.id != event.id)];
-        _sosAckProgress = null;
-      });
+      _activeSos = [event, ..._activeSos.where((e) => e.id != event.id)];
+      _sosAckProgress = null;
+      _bumpSosUi();
       // GF-31: micrófono mientras el SOS propio está activo.
       unawaited(
         _sosAudio.startForSos(event.id).then((ok) {
@@ -1426,16 +1471,18 @@ class _MapShellScreenState extends State<MapShellScreen>
         );
       }
     } finally {
-      if (mounted) setState(() => _sosSending = false);
+      if (mounted) {
+        _sosSending = false;
+        _bumpMapFab();
+      }
     }
   }
 
   Future<void> _cancelOwnSos(SosEvent event) async {
     _sosRefreshEpoch++;
-    setState(() {
-      _activeSos = _activeSos.where((e) => e.id != event.id).toList();
-      if (_sosAckProgress?.sosId == event.id) _sosAckProgress = null;
-    });
+    _activeSos = _activeSos.where((e) => e.id != event.id).toList();
+    if (_sosAckProgress?.sosId == event.id) _sosAckProgress = null;
+    _bumpSosUi();
     unawaited(_sosAudio.stop(upload: true));
     try {
       await _sos.cancel(event.id);
@@ -2097,9 +2144,9 @@ class _MapShellScreenState extends State<MapShellScreen>
       return;
     }
 
-    // Spinner FAB solo después de settle (rebuild MapLibre seguro).
+    // Spinner FAB vía tick local — sin setState del shell (MapLibre estable).
     _savingPlace = true;
-    if (mounted) setState(() {});
+    _bumpMapFab();
 
     try {
       debugPrint(
@@ -2153,9 +2200,8 @@ class _MapShellScreenState extends State<MapShellScreen>
     } finally {
       _savingPlace = false;
       if (mounted) {
-        // Un frame más por si el snackbar / map aún sincronizan.
         await _waitFrames(1);
-        if (mounted) setState(() {});
+        if (mounted) _bumpMapFab();
       }
     }
   }
@@ -2171,8 +2217,6 @@ class _MapShellScreenState extends State<MapShellScreen>
 
   Widget _buildMapPane(BuildContext context) {
     final styleUrl = Env.mapStyleUrl;
-    // GPS del mapa: permiso Android (sin wizard de consentimiento).
-    final showMyLocation = _osLocationGranted;
     final mapReady = _cameraResolved && _initialCamera != null;
 
     return Stack(
@@ -2184,99 +2228,105 @@ class _MapShellScreenState extends State<MapShellScreen>
             child: Center(child: CircularProgressIndicator()),
           )
         else
-          MapLibreMap(
-            styleString: styleUrl,
-            initialCameraPosition: _initialCamera!,
-            compassEnabled: true,
-            myLocationEnabled: showMyLocation,
-            myLocationTrackingMode: MyLocationTrackingMode.none,
-            trackCameraPosition: true,
+          _PinnedMapLibreHost(
+            key: _mapHostKey,
+            styleUrl: styleUrl,
+            initialCamera: _initialCamera!,
+            myLocationEnabled: _osLocationGranted,
             onMapCreated: _onMapCreated,
-            onStyleLoadedCallback: () {
+            onStyleLoaded: () {
               unawaited(_onStyleLoaded());
             },
-            // Mantener pulsado = pin / guardar ubicación actual.
-            onMapLongClick: (point, latLng) {
+            onLongClickSave: () {
               unawaited(_onSavePlacePressed());
             },
           ),
-        // SOS dentro del mapa, arriba; mismo tamaño que «mi ubicación».
+        // FABs: ListenableBuilder propio — no fuerza rebuild del MapLibre.
         Positioned(
           right: 12,
           top: 12,
-          child: FloatingActionButton.small(
-            heroTag: 'map_sos',
-            tooltip: AppStrings.sosButtonTooltip,
-            backgroundColor: AppColors.accentRed,
-            foregroundColor: Colors.white,
-            onPressed: _sosSending ? null : _onSosPressed,
-            child: _sosSending
-                ? const SizedBox(
-                    width: 18,
-                    height: 18,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: Colors.white,
-                    ),
-                  )
-                : const Text(
-                    AppStrings.sosButtonLabel,
-                    style: TextStyle(
-                      fontWeight: FontWeight.w800,
-                      fontSize: 11,
-                      letterSpacing: 0.3,
-                    ),
-                  ),
+          child: ListenableBuilder(
+            listenable: _mapFabTick,
+            builder: (context, _) {
+              return FloatingActionButton.small(
+                heroTag: 'map_sos',
+                tooltip: AppStrings.sosButtonTooltip,
+                backgroundColor: AppColors.accentRed,
+                foregroundColor: Colors.white,
+                onPressed: _sosSending ? null : _onSosPressed,
+                child: _sosSending
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Text(
+                        AppStrings.sosButtonLabel,
+                        style: TextStyle(
+                          fontWeight: FontWeight.w800,
+                          fontSize: 11,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+              );
+            },
           ),
         ),
-        // Pin / guardar ubicación — siempre visible (también mientras carga el mapa).
         Positioned(
           right: 12,
           bottom: 56,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              FloatingActionButton.small(
-                heroTag: 'map_recents',
-                tooltip: AppStrings.historyMapTooltip,
-                backgroundColor: Colors.white,
-                foregroundColor: AppColors.deepBlue,
-                onPressed: _openOwnHistory,
-                child: const Icon(Icons.schedule),
-              ),
-              const SizedBox(height: 12),
-              FloatingActionButton.small(
-                heroTag: 'map_save_place',
-                tooltip: AppStrings.mapSavePlaceTooltip,
-                backgroundColor: AppColors.signalCyan,
-                foregroundColor: AppColors.deepBlue,
-                onPressed: _savingPlace ? null : _onSavePlacePressed,
-                child: _savingPlace
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.push_pin),
-              ),
-              const SizedBox(height: 12),
-              FloatingActionButton.small(
-                heroTag: 'map_my_location',
-                tooltip: AppStrings.mapMyLocationTooltip,
-                backgroundColor: Colors.white,
-                foregroundColor: AppColors.deepBlue,
-                onPressed: _locating
-                    ? null
-                    : () => _centerOnMyLocation(fromUser: true),
-                child: _locating
-                    ? const SizedBox(
-                        width: 18,
-                        height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.my_location),
-              ),
-            ],
+          child: ListenableBuilder(
+            listenable: _mapFabTick,
+            builder: (context, _) {
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  FloatingActionButton.small(
+                    heroTag: 'map_recents',
+                    tooltip: AppStrings.historyMapTooltip,
+                    backgroundColor: Colors.white,
+                    foregroundColor: AppColors.deepBlue,
+                    onPressed: _openOwnHistory,
+                    child: const Icon(Icons.schedule),
+                  ),
+                  const SizedBox(height: 12),
+                  FloatingActionButton.small(
+                    heroTag: 'map_save_place',
+                    tooltip: AppStrings.mapSavePlaceTooltip,
+                    backgroundColor: AppColors.signalCyan,
+                    foregroundColor: AppColors.deepBlue,
+                    onPressed: _savingPlace ? null : _onSavePlacePressed,
+                    child: _savingPlace
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.push_pin),
+                  ),
+                  const SizedBox(height: 12),
+                  FloatingActionButton.small(
+                    heroTag: 'map_my_location',
+                    tooltip: AppStrings.mapMyLocationTooltip,
+                    backgroundColor: Colors.white,
+                    foregroundColor: AppColors.deepBlue,
+                    onPressed: _locating
+                        ? null
+                        : () => _centerOnMyLocation(fromUser: true),
+                    child: _locating
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.my_location),
+                  ),
+                ],
+              );
+            },
           ),
         ),
       ],
@@ -2301,9 +2351,8 @@ class _MapShellScreenState extends State<MapShellScreen>
       if (!mounted) return;
       _sosRefreshEpoch++;
       _markSosDismissedLocally(event);
-      setState(() {
-        _activeSos = _activeSos.where((e) => !_isSosHiddenLocally(e)).toList();
-      });
+      _activeSos = _activeSos.where((e) => !_isSosHiddenLocally(e)).toList();
+      _bumpSosUi();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -2470,10 +2519,16 @@ class _MapShellScreenState extends State<MapShellScreen>
 
   @override
   Widget build(BuildContext context) {
-    final sosBanner = _buildSosBanner();
     return Column(
       children: [
-        ?sosBanner,
+        ListenableBuilder(
+          listenable: _sosUiTick,
+          builder: (context, _) {
+            final banner = _buildSosBanner();
+            if (banner == null) return const SizedBox.shrink();
+            return banner;
+          },
+        ),
         // Franja superior (GF-54): deepBlue hasta status bar, como AppBar Grupos/Ajustes.
         AnnotatedRegion<SystemUiOverlayStyle>(
           value: const SystemUiOverlayStyle(
@@ -2626,7 +2681,10 @@ class _MapShellScreenState extends State<MapShellScreen>
             ),
           ),
         ),
-        Expanded(flex: _mapExpanded ? 1 : 3, child: _buildMapPane(context)),
+        Expanded(
+          flex: _mapExpanded ? 1 : 3,
+          child: _buildMapPane(context),
+        ),
         if (!_mapExpanded)
           Expanded(
             flex: 2,
@@ -2634,10 +2692,17 @@ class _MapShellScreenState extends State<MapShellScreen>
               color: AppColors.surface,
               elevation: 2,
               shadowColor: AppColors.deepBlue.withValues(alpha: 0.12),
-              child: _loading
-                  ? const Center(child: CircularProgressIndicator())
-                  : _error != null
-                  ? Center(
+              child: ListenableBuilder(
+                listenable: Listenable.merge([
+                  _locationsUiTick,
+                  ChatAlertService.instance,
+                ]),
+                builder: (context, _) {
+                  if (_loading) {
+                    return const Center(child: CircularProgressIndicator());
+                  }
+                  if (_error != null) {
+                    return Center(
                       child: SingleChildScrollView(
                         padding: const EdgeInsets.all(16),
                         child: Text(
@@ -2648,9 +2713,10 @@ class _MapShellScreenState extends State<MapShellScreen>
                           ),
                         ),
                       ),
-                    )
-                  : _members.isEmpty
-                  ? Center(
+                    );
+                  }
+                  if (_members.isEmpty) {
+                    return Center(
                       child: Padding(
                         padding: const EdgeInsets.all(16),
                         child: Text(
@@ -2659,8 +2725,9 @@ class _MapShellScreenState extends State<MapShellScreen>
                           textAlign: TextAlign.center,
                         ),
                       ),
-                    )
-                  : ListView.separated(
+                    );
+                  }
+                  return ListView.separated(
                       padding: const EdgeInsets.only(bottom: 16),
                       itemCount: _members.length,
                       separatorBuilder: (_, _) => const Divider(height: 1),
@@ -2672,12 +2739,9 @@ class _MapShellScreenState extends State<MapShellScreen>
                         final sharing = _isSharingForList(m);
                         final pinHex = _pinColorFor(m.userId, isSelf: isSelf);
                         final live = _liveFixForMember(m.userId);
-                        return ListenableBuilder(
-                          listenable: ChatAlertService.instance,
-                          builder: (context, _) {
-                            final dmUnread = ChatAlertService.instance
-                                .unreadCountForDmPeer(m.userId);
-                            return MemberCard(
+                        final dmUnread = ChatAlertService.instance
+                            .unreadCountForDmPeer(m.userId);
+                        return MemberCard(
                               dmUnreadCount: dmUnread,
                               name: m.label,
                               photoUrl: m.photoUrl,
@@ -2747,14 +2811,66 @@ class _MapShellScreenState extends State<MapShellScreen>
                                         ),
                                       );
                                     },
-                            );
-                          },
                         );
                       },
-                    ),
+                    );
+                },
+              ),
             ),
           ),
       ],
+    );
+  }
+}
+
+/// Host MapLibre con [GlobalKey]: estilo/cámara fijados en State; el shell no
+/// debe hacer setState periódico o el platform view se recrea (tiles grises).
+class _PinnedMapLibreHost extends StatefulWidget {
+  const _PinnedMapLibreHost({
+    super.key,
+    required this.styleUrl,
+    required this.initialCamera,
+    required this.myLocationEnabled,
+    required this.onMapCreated,
+    required this.onStyleLoaded,
+    required this.onLongClickSave,
+  });
+
+  final String styleUrl;
+  final CameraPosition initialCamera;
+  final bool myLocationEnabled;
+  final MapCreatedCallback onMapCreated;
+  final VoidCallback onStyleLoaded;
+  final VoidCallback onLongClickSave;
+
+  @override
+  State<_PinnedMapLibreHost> createState() => _PinnedMapLibreHostState();
+}
+
+class _PinnedMapLibreHostState extends State<_PinnedMapLibreHost> {
+  late final String _styleUrl = widget.styleUrl;
+  late final CameraPosition _initialCamera = widget.initialCamera;
+  late bool _myLocationEnabled = widget.myLocationEnabled;
+
+  void setMyLocationEnabled(bool enabled) {
+    if (!mounted || _myLocationEnabled == enabled) return;
+    setState(() => _myLocationEnabled = enabled);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return MapLibreMap(
+      // Key local estable dentro del host GlobalKey.
+      key: const ValueKey<String>('gps_fmra_maplibre_surface'),
+      styleString: _styleUrl,
+      initialCameraPosition: _initialCamera,
+      compassEnabled: true,
+      myLocationEnabled: _myLocationEnabled,
+      myLocationTrackingMode: MyLocationTrackingMode.none,
+      trackCameraPosition: true,
+      onMapCreated: widget.onMapCreated,
+      onStyleLoadedCallback: widget.onStyleLoaded,
+      onMapLongClick: (point, latLng) => widget.onLongClickSave(),
     );
   }
 }
