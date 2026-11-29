@@ -162,7 +162,7 @@ class LocationShareSession {
     unawaited(_refreshAllGroupConsents());
 
     unawaited(
-      _ensureOsPermission().then((granted) {
+      _ensureOsPermission(allowPrompt: true).then((granted) {
         if (!granted || !_sessionActive) return;
         unawaited(LocationKeepAlive.startNativeKeepAlive());
         unawaited(LocationKeepAlive.maybeRequestBatteryExemptionOnce());
@@ -234,8 +234,15 @@ class LocationShareSession {
 
   /// whileInUse o always. Si solo whileInUse, intenta upgrade a always
   /// (requiere ACCESS_BACKGROUND_LOCATION en manifiesto).
-  Future<bool> _ensureOsPermission() async {
+  ///
+  /// Solo [restartLoop] pide al SO: el diálogo de permisos pausa la Activity,
+  /// y desde heartbeat/resume eso se convierte en un bucle pausa→resume.
+  Future<bool> _ensureOsPermission({bool allowPrompt = false}) async {
     var permission = await Geolocator.checkPermission();
+    if (!allowPrompt) {
+      return permission == LocationPermission.whileInUse ||
+          permission == LocationPermission.always;
+    }
     if (permission == LocationPermission.denied) {
       gf77Diag('session requestPermission (from=denied)');
       permission = await Geolocator.requestPermission();
