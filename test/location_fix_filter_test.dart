@@ -65,7 +65,7 @@ void main() {
         a,
         lastPublished: a,
         lastPublishedAt: publishedAt,
-        now: publishedAt.add(const Duration(seconds: 9)),
+        now: publishedAt.add(const Duration(seconds: 3)),
       ),
       isTrue,
     );
@@ -79,7 +79,7 @@ void main() {
         a,
         lastPublished: a,
         lastPublishedAt: publishedAt,
-        now: publishedAt.add(const Duration(seconds: 3)),
+        now: publishedAt.add(const Duration(milliseconds: 500)),
       ),
       isFalse,
     );
@@ -95,7 +95,7 @@ void main() {
         b,
         lastPublished: a,
         lastPublishedAt: publishedAt,
-        now: publishedAt.add(const Duration(seconds: 6)),
+        now: publishedAt.add(const Duration(seconds: 2)),
       ),
       isTrue,
     );

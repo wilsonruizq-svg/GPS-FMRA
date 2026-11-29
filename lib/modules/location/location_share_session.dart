@@ -26,7 +26,7 @@ class LocationShareSession {
 
   static final LocationShareSession instance = LocationShareSession._();
 
-  static const _publishHeartbeat = Duration(seconds: 8);
+  static const _publishHeartbeat = Duration(seconds: 2);
   /// GF-74: cache corto; el timer de consents cubre Grupo W aunque el
   /// dropdown del mapa se quede en el grupo creado (Grupo M).
   static const _consentCacheTtl = Duration(seconds: 20);
@@ -186,7 +186,7 @@ class LocationShareSession {
       return AndroidSettings(
         accuracy: LocationAccuracy.high,
         distanceFilter: 8,
-        intervalDuration: const Duration(seconds: 5),
+        intervalDuration: const Duration(seconds: 2),
         // GF-76: permitir fixes un poco más viejos en background OEM.
         maxUpdateAge: const Duration(seconds: 60),
         foregroundNotificationConfig: const ForegroundNotificationConfig(
