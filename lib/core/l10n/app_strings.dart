@@ -359,7 +359,7 @@ abstract final class AppStrings {
   static const settingsSignOut = 'Cerrar sesión';
   static const settingsAbout = 'Acerca de GPS-FMRA';
   /// Debe coincidir con `version:` de pubspec (versionName). Acerca de lo lee aquí.
-  static const settingsVersionName = '1.2.13';
+  static const settingsVersionName = '1.2.14';
   static const settingsVersion = 'Versión $settingsVersionName — Fase 1';
 
   /// GF-79: guía única para ubicación en segundo plano (Realme / ColorOS).

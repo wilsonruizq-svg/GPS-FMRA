@@ -319,10 +319,11 @@ class LocationShareService {
     }
   }
 
-  /// Ventana de consulta historial (GF-76): ≥ 30 días.
-  static const historyQueryHours = 30 * 24; // 720
+  /// Ventana de consulta historial (GF-80): últimos 5 días en UI/RPC.
+  /// El almacenamiento en tabla no se purga (largo plazo).
+  static const historyQueryHours = 5 * 24; // 120
   static const historyQueryLimit = 2000;
-  static const historyQueryHoursMax = 30 * 24; // 720
+  static const historyQueryHoursMax = 5 * 24; // 120
   static const historyQueryLimitMax = 5000;
 
   /// Historial reciente **propio** (auth.uid) del grupo.

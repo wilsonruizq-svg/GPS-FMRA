@@ -1,4 +1,4 @@
--- GPS-FMRA — GF-76: historial acotado por grupo (group_id)
+﻿-- GPS-FMRA — GF-76: historial acotado por grupo (group_id)
 -- =====================================================================
 -- Problema: location_history no tenía group_id; al estar en 2 grupos las
 -- mismas filas salían en el historial de ambos.
@@ -121,7 +121,7 @@ create policy location_history_select_own
 -- ---------------------------------------------------------------------------
 create or replace function public.list_group_location_history(
   p_group_id uuid,
-  p_hours integer default 720,
+  p_hours integer default 120,
   p_limit integer default 2000
 )
 returns table (
@@ -139,7 +139,7 @@ set search_path = public
 set row_security = off
 as $$
 declare
-  v_hours integer := greatest(1, least(coalesce(p_hours, 720), 720));
+  v_hours integer := greatest(1, least(coalesce(p_hours, 120), 120));
   v_limit integer := greatest(1, least(coalesce(p_limit, 2000), 5000));
   v_uid uuid := auth.uid();
 begin
@@ -175,7 +175,7 @@ grant execute on function public.list_group_location_history(uuid, integer, inte
 
 create or replace function public.list_own_location_history(
   p_group_id uuid,
-  p_hours integer default 720,
+  p_hours integer default 120,
   p_limit integer default 2000
 )
 returns table (
@@ -203,7 +203,7 @@ grant execute on function public.list_own_location_history(uuid, integer, intege
 create or replace function public.list_member_location_history(
   p_group_id uuid,
   p_user_id uuid,
-  p_hours integer default 720,
+  p_hours integer default 120,
   p_limit integer default 2000
 )
 returns table (
@@ -222,7 +222,7 @@ set search_path = public
 set row_security = off
 as $$
 declare
-  v_hours integer := greatest(1, least(coalesce(p_hours, 720), 720));
+  v_hours integer := greatest(1, least(coalesce(p_hours, 120), 120));
   v_limit integer := greatest(1, least(coalesce(p_limit, 2000), 5000));
   v_uid uuid := auth.uid();
   v_target uuid := p_user_id;

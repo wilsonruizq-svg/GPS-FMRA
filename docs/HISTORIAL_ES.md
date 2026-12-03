@@ -18,13 +18,16 @@
 Éxito: `location_history_from_updates_ok = true` y
 `history_sample_trigger_ok = true`.
 
-4. **GF-76 ventana 30 días (APPLY):**
+4. **GF-80 ventana visible 5 días (APPLY 2):**
 
-`supabase/migrations/20261128210000_location_history_window_30d.sql`
+`docs/gf80-historial-window-5d.sql`
+(o `supabase/migrations/20261203120000_location_history_window_5d.sql`)
 
-Éxito: `location_history_window_30d_ok = true`.
-Consulta: **720 h (30 d)**, hasta 2000 filas (máx 5000). Sin job de purge
-(las filas no se borran solas).
+Éxito: `location_history_window_5d_ok = true`.
+Consulta UI/RPC: **120 h (5 d)**, hasta 2000 filas (máx 5000).
+**Sin purge:** las filas antiguas se conservan en la tabla; solo la
+lectura está limitada a 5 días.
+(El SQL viejo de 30 d ya no usar.)
 
 5. **GF-76 scope por grupo (APPLY OBLIGATORIO si sale en 2 grupos):**
 
@@ -38,7 +41,7 @@ Cada punto tiene `group_id`; al ver Grupo A no salen puntos de Grupo B.
 - Historial desde mapa/grupo (entrada discreta; no Ajustes — GF-38).
 - Live: todos los del grupo con consentimiento.
 - Historial de **otro**: solo admin del grupo.
-- Ventana UI/RPC: **≥ 30 días**.
+- Ventana UI/RPC: **últimos 5 días** (almacenamiento largo plazo).
 - Muestreo: ~5 min o movimiento ≥ ~50 m; sin puntos estáticos duplicados.
 - Publicación: desde `AppShell` (no requiere quedarse en pestaña Mapa).
 
@@ -56,7 +59,7 @@ vivo puede funcionar igual.
 **Causa más probable:** falta APPLY de GF-76 `group_scope` (y/o trigger
 `from_updates`). El cliente escribe `group_id`; sin esa columna el insert
 falla y antes se tragaba el error → 0 filas. La UI **no** tiene selector
-de fecha: carga hasta **30 días** vía RPC.
+de fecha: carga hasta **5 días** vía RPC (tabla sin purge).
 
 **Qué hacer (Wilson):**
 

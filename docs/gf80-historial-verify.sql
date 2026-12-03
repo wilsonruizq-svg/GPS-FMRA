@@ -27,8 +27,8 @@ select
   (
     select pg_get_functiondef(
       'public.list_member_location_history(uuid,uuid,integer,integer)'::regprocedure
-    ) like '%720%'
-  ) as location_history_window_30d_ok,
+    ) like '%least(coalesce(p_hours, 120), 120)%'
+  ) as location_history_window_5d_ok,
   (
     select count(*)::int from public.location_history
   ) as location_history_row_count;
