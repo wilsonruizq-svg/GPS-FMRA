@@ -52,8 +52,7 @@ Las migraciones están en `supabase/migrations/`. **No incluyen secretos.**
       filtra solo el caller. Éxito: `history_own_only_ok = true`.)
    11c. `supabase/migrations/20261128200000_location_history_from_updates.sql`
       (**APPLY GF-76:** trigger que muestrea `location_history` desde
-      upserts de `location_updates` (throttle 5 min / ≥50 m + dedupe).
-      Éxito: `location_history_from_updates_ok = true` y
+      upserts de `location_updates`. Éxito: `location_history_from_updates_ok = true` y
       `history_sample_trigger_ok = true`.)
    11d. `supabase/migrations/20261128210000_location_history_window_30d.sql`
       (**APPLY GF-76:** ventana historial **30 días** (720 h) en RPCs
@@ -63,6 +62,11 @@ Las migraciones están en `supabase/migrations/`. **No incluyen secretos.**
       (**APPLY GF-76 OBLIGATORIO si historial se ve en todos los grupos:**
       columna `group_id`, RPCs filtran por grupo, trigger por membresía.
       Éxito: `location_history_group_scope_ok = true`.)
+   11f. `supabase/migrations/20261203140000_location_history_hard_5m_interval.sql`
+      (**APPLY GF-81:** intervalo mínimo **duro 5 min** en el trigger de
+      muestreo; sin bypass por distancia ≥50 m; omitir estático ≤~8 m.
+      Paste: `docs/gf81-historial-intervalo-5m.sql`.
+      Éxito: `location_history_hard_5m_ok = true`.)
    12. `supabase/migrations/20261102273000_sos_acks.sql`
       (**APPLY para Aceptar grupal:** tabla `sos_acks` + RPC `ack_sos` /
       `list_sos_ack_progress`. El emisor ve pendientes; el SOS se resuelve

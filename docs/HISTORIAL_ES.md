@@ -36,13 +36,21 @@ lectura está limitada a 5 días.
 Éxito: `location_history_group_scope_ok = true`.
 Cada punto tiene `group_id`; al ver Grupo A no salen puntos de Grupo B.
 
+6. **GF-81 intervalo duro 5 min (APPLY):**
+
+`docs/gf81-historial-intervalo-5m.sql`
+(o `supabase/migrations/20261203140000_location_history_hard_5m_interval.sql`)
+
+Éxito: `location_history_hard_5m_ok = true`.
+Sin este APPLY el trigger viejo sigue grabando ~cada 1 min al moverse (≥50 m).
+
 ## App
 
 - Historial desde mapa/grupo (entrada discreta; no Ajustes — GF-38).
 - Live: todos los del grupo con consentimiento.
 - Historial de **otro**: solo admin del grupo.
 - Ventana UI/RPC: **últimos 5 días** (almacenamiento largo plazo).
-- Muestreo: ~5 min o movimiento ≥ ~50 m; sin puntos estáticos duplicados.
+- Muestreo: **intervalo duro 5 min** (GF-81); omitir estático ≤~8 m; sin bypass por distancia.
 - Publicación: desde `AppShell` (no requiere quedarse en pestaña Mapa).
 
 ## Nota
