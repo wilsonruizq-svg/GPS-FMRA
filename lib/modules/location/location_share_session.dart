@@ -19,8 +19,10 @@ import 'location_share_service.dart';
 /// el usuario es miembro (share activo), no solo en el seleccionado.
 ///
 /// GF-76: el loop arranca en [attach] con membresías (no espera al mapa).
-/// Sin grupo de UI aún se publica live + historial. Background: pide upgrade
-/// a permiso "siempre" cuando el OS lo permite (manifiesto background).
+/// Sin grupo de UI aún se publica live + historial.
+///
+/// GF-79: el upgrade a «Permitir siempre» **no** se pide aquí (evita el bucle
+/// de v1.2.6). La guía única vive en [LocationBackgroundGuide] / AppShell.
 class LocationShareSession {
   LocationShareSession._();
 

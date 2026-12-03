@@ -359,8 +359,17 @@ abstract final class AppStrings {
   static const settingsSignOut = 'Cerrar sesión';
   static const settingsAbout = 'Acerca de GPS-FMRA';
   /// Debe coincidir con `version:` de pubspec (versionName). Acerca de lo lee aquí.
-  static const settingsVersionName = '1.2.11';
+  static const settingsVersionName = '1.2.12';
   static const settingsVersion = 'Versión $settingsVersionName — Fase 1';
+
+  /// GF-79: guía única para ubicación en segundo plano (Realme / ColorOS).
+  static const bgLocationGuideTitle = 'Ubicación en segundo plano';
+  static const bgLocationGuideBody =
+      'Para que tu pin se mueva aunque la app no esté abierta, elige '
+      '«Permitir siempre» en Ubicación y deja la batería sin restricciones. '
+      'El GPS del teléfono debe permanecer activo.';
+  static const bgLocationGuideConfigure = 'Configurar';
+  static const bgLocationGuideLater = 'Ahora no';
   /// Prefijo ES para caducidad / fin demo bajo la versión (GF-73).
   static const settingsLicenseExpiresPrefix = 'Caduca:';
   static const settingsLicenseNoExpiry = 'Sin caducidad';

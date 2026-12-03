@@ -11,6 +11,7 @@ import 'modules/groups/exit_pin_service.dart';
 import 'modules/groups/groups_service.dart';
 import 'modules/groups/screens/groups_screen.dart';
 import 'modules/groups/widgets/exit_pin_dialog.dart';
+import 'modules/location/location_background_guide.dart';
 import 'modules/location/location_share_session.dart';
 import 'modules/map/map_place_focus.dart';
 import 'modules/map/screens/map_shell_screen.dart';
@@ -63,6 +64,10 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     bridge.ensureListening();
     _quickSub = bridge.actions.listen(_routeNativeQuickAction);
     unawaited(_consumeNativeQuickAction());
+    // GF-79: tras el primer frame (permiso whileInUse ya resuelto en restartLoop).
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(_maybeGuideBackgroundLocation());
+    });
   }
 
   @override
@@ -84,6 +89,8 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         unawaited(ChatAlertService.instance.onForeground());
         LocationShareSession.instance.onAppResumed();
         unawaited(_consumeNativeQuickAction());
+        // Solo check + diálogo si hace falta; no requestPermission aquí.
+        unawaited(_maybeGuideBackgroundLocation());
       case AppLifecycleState.inactive:
       case AppLifecycleState.hidden:
       case AppLifecycleState.paused:
@@ -100,6 +107,14 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
     }
     ChatAlertService.instance.setShellTabIndex(0);
     unawaited(ChatAlertService.instance.ensureRunning());
+  }
+
+  /// GF-79: guía única «Permitir siempre» — nunca desde heartbeat.
+  Future<void> _maybeGuideBackgroundLocation() async {
+    // Da tiempo a que restartLoop pida whileInUse si aún estaba denied.
+    await Future<void>.delayed(const Duration(milliseconds: 800));
+    if (!mounted) return;
+    await LocationBackgroundGuide.maybeShow(context);
   }
 
   Future<void> _consumeNativeQuickAction() async {
