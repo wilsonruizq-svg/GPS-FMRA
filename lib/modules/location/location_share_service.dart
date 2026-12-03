@@ -242,6 +242,9 @@ class LocationShareService {
   /// Upsert de la ubicación actual (si Ajustes no tiene pausa global).
   /// También intenta append a `location_history` (best-effort; no tumba el live).
   /// GF-18: máx. 1 punto / 5 min y skip si coords ≈ último historial.
+  /// GF-80: insert por grupo (no batch) + fallback legacy sin `group_id` si
+  /// el SQL group_scope aún no está APPLY; errores ya no se tragan en silencio
+  /// (debugPrint). El mapa en vivo sigue OK si falla el historial.
   Future<void> publishPosition(Position pos) async {
     final now = DateTime.now().toUtc();
     final payload = {
@@ -265,33 +268,54 @@ class LocationShareService {
       return;
     }
 
-    try {
-      // GF-76: una fila por grupo (no historial global cruzado).
-      final groupIds = await _activeMembershipGroupIds();
-      if (groupIds.isEmpty) return;
-      final accuracy =
-          pos.accuracy.isFinite ? pos.accuracy : null;
-      final recordedAt = now.toIso8601String();
-      final rows = groupIds
-          .map(
-            (gid) => {
-              'user_id': _uid,
-              'group_id': gid,
-              'lat': pos.latitude,
-              'lon': pos.longitude,
-              'accuracy_m': accuracy,
-              'recorded_at': recordedAt,
-            },
-          )
-          .toList();
-      await _sb.from('location_history').insert(rows);
+    final wrote = await _appendHistorySamples(pos, now);
+    if (wrote) {
       _rememberHistorySample(
         lat: pos.latitude,
         lon: pos.longitude,
         atUtc: now,
       );
-    } catch (_) {
-      // Historial aún no APPLY / red: el mapa en vivo sigue OK.
+    }
+  }
+
+  /// Escribe filas de historial. True si al menos una insertó.
+  Future<bool> _appendHistorySamples(Position pos, DateTime nowUtc) async {
+    final accuracy = pos.accuracy.isFinite ? pos.accuracy : null;
+    final recordedAt = nowUtc.toIso8601String();
+    final base = <String, dynamic>{
+      'user_id': _uid,
+      'lat': pos.latitude,
+      'lon': pos.longitude,
+      'accuracy_m': accuracy,
+      'recorded_at': recordedAt,
+    };
+
+    final groupIds = await _activeMembershipGroupIds();
+    var anyOk = false;
+
+    if (groupIds.isNotEmpty) {
+      for (final gid in groupIds) {
+        try {
+          await _sb.from('location_history').insert({
+            ...base,
+            'group_id': gid,
+          });
+          anyOk = true;
+        } catch (e) {
+          debugPrint('location_history insert group=$gid: $e');
+        }
+      }
+      if (anyOk) return true;
+    }
+
+    // Legacy / sin membresías resueltas / columna group_id ausente:
+    // una fila global para no dejar el historial vacío mientras Wilson APPLY.
+    try {
+      await _sb.from('location_history').insert(base);
+      return true;
+    } catch (e) {
+      debugPrint('location_history insert legacy: $e');
+      return false;
     }
   }
 
@@ -392,24 +416,37 @@ class LocationShareService {
     required int hours,
     required int limit,
   }) async {
-    try {
-      final uid = _uid;
-      final since = DateTime.now().toUtc().subtract(
-            Duration(hours: hours.clamp(1, historyQueryHoursMax)),
-          );
+    final uid = _uid;
+    final since = DateTime.now().toUtc().subtract(
+          Duration(hours: hours.clamp(1, historyQueryHoursMax)),
+        );
+    final lim = limit.clamp(1, historyQueryLimitMax);
+
+    Future<List<HistoryPoint>> run({required bool filterGroup}) async {
       var query = _sb
           .from('location_history')
           .select('id, user_id, lat, lon, accuracy_m, recorded_at')
           .eq('user_id', uid)
           .gte('recorded_at', since.toIso8601String());
-      if (groupId.isNotEmpty) {
+      if (filterGroup && groupId.isNotEmpty) {
         query = query.eq('group_id', groupId);
       }
-      final rows = await query
-          .order('recorded_at', ascending: false)
-          .limit(limit.clamp(1, historyQueryLimitMax));
+      final rows = await query.order('recorded_at', ascending: false).limit(lim);
       return _mapHistoryRows(rows, onlyUserId: uid);
-    } catch (_) {
+    }
+
+    try {
+      // Prefer scoped; si la columna/RPC group_id no está APPLY, cae a legacy.
+      if (groupId.isNotEmpty) {
+        try {
+          return await run(filterGroup: true);
+        } catch (e) {
+          debugPrint('history direct group filter: $e');
+        }
+      }
+      return await run(filterGroup: false);
+    } catch (e) {
+      debugPrint('history direct: $e');
       return const [];
     }
   }

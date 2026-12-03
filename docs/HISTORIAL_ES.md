@@ -47,3 +47,21 @@ Cada punto tiene `group_id`; al ver Grupo A no salen puntos de Grupo B.
 Sin el SQL de tabla el mapa en vivo sigue; el historial queda vacío.
 Sin el trigger GF-76 el cliente aún intenta insertar, pero el trigger
 cubre huecos cuando solo hay upsert live.
+
+## GF-80 — historial siempre vacío
+
+**Síntoma:** pantalla «Recientes» sin puntos (cualquier día). El mapa en
+vivo puede funcionar igual.
+
+**Causa más probable:** falta APPLY de GF-76 `group_scope` (y/o trigger
+`from_updates`). El cliente escribe `group_id`; sin esa columna el insert
+falla y antes se tragaba el error → 0 filas. La UI **no** tiene selector
+de fecha: carga hasta **30 días** vía RPC.
+
+**Qué hacer (Wilson):**
+
+1. Correr `docs/gf80-historial-verify.sql` (solo lectura).
+2. Si algún `*_ok` es false, APPLY en orden los tres SQL GF-76 de arriba.
+3. Éxito: `location_history_group_scope_ok`, `history_sample_trigger_ok`,
+   `location_history_window_30d_ok` = true y `location_history_row_count`
+   sube tras usar la app unos minutos en movimiento.

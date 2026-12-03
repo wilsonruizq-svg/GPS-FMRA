@@ -359,7 +359,7 @@ abstract final class AppStrings {
   static const settingsSignOut = 'Cerrar sesión';
   static const settingsAbout = 'Acerca de GPS-FMRA';
   /// Debe coincidir con `version:` de pubspec (versionName). Acerca de lo lee aquí.
-  static const settingsVersionName = '1.2.12';
+  static const settingsVersionName = '1.2.13';
   static const settingsVersion = 'Versión $settingsVersionName — Fase 1';
 
   /// GF-79: guía única para ubicación en segundo plano (Realme / ColorOS).
@@ -393,7 +393,10 @@ abstract final class AppStrings {
 
   static const historyTitle = 'Recientes';
   static const historyConsentNote = '';
-  static const historyEmpty = 'No hay entradas todavía.';
+  static const historyEmpty =
+      'No hay entradas todavía. Si el mapa en vivo sí funciona, '
+      'falta APPLY del SQL de historial (GF-76) en Supabase — ver '
+      'docs/HISTORIAL_ES.md.';
   /// Acceso discreto (mapa / yo en lista) — no “historial GPS”.
   static const historyMapTooltip = 'Recientes';
   static const historyOtherMemberAdminOnly =
@@ -401,9 +404,10 @@ abstract final class AppStrings {
   static const historyOpenAction = 'Recientes';
   static const historyMemberLabel = 'Integrante';
   static const historyNeedAdminSql =
-      'Falta APPLY del SQL de historial admin. '
-      'Pega docs/location-history-admin-group.sql → Run '
-      '(location_history_admin_ok = true).';
+      'Falta APPLY del SQL de historial. En orden: '
+      'supabase/migrations/20261114180000_location_history_admin_group.sql, '
+      'luego los GF-76 (from_updates, window_30d, group_scope). '
+      'Ver docs/HISTORIAL_ES.md.';
 
   static const exitPinTitle = 'PIN de salida';
   static const exitPinSetAction = 'Configurar PIN de salida';
