@@ -86,12 +86,10 @@ class LocationShareService {
 
   SupabaseClient get _sb => _client ?? supabase;
 
-  /// GF-18/GF-76: historial — intervalo base 5 min; movimiento grande antes.
+  /// GF-81: historial — intervalo mínimo duro de 5 min (sin bypass por distancia).
   static const historyMinInterval = Duration(minutes: 5);
   /// Tras el intervalo, omitir si casi no se movió (~8 m).
   static const historyStaticMaxMeters = 8.0;
-  /// Dentro del intervalo: igual grabar si viajó ≥ esto (trayecto).
-  static const historySignificantMoveMeters = 50.0;
 
   static DateTime? _lastHistoryAtUtc;
   static double? _lastHistoryLat;
@@ -115,9 +113,9 @@ class LocationShareService {
 
   /// true si conviene append a `location_history`.
   ///
-  /// Reglas GF-76:
+  /// Reglas GF-81:
   /// - Primer punto de sesión → sí.
-  /// - Movimiento ≥ [historySignificantMoveMeters] → sí (aunque < 5 min).
+  /// - Antes de [historyMinInterval] → no (intervalo duro; no salta por distancia).
   /// - Tras ≥ 5 min → sí solo si se movió > [historyStaticMaxMeters].
   static bool shouldAppendHistorySample({
     required double lat,
@@ -131,18 +129,15 @@ class LocationShareService {
     if (lastAt == null || lastLat == null || lastLon == null) {
       return true;
     }
+    if (now.difference(lastAt) < historyMinInterval) {
+      return false;
+    }
     final meters = historyDistanceMeters(
       lat1: lastLat,
       lon1: lastLon,
       lat2: lat,
       lon2: lon,
     );
-    if (meters >= historySignificantMoveMeters) {
-      return true;
-    }
-    if (now.difference(lastAt) < historyMinInterval) {
-      return false;
-    }
     return meters > historyStaticMaxMeters;
   }
 
@@ -241,7 +236,7 @@ class LocationShareService {
 
   /// Upsert de la ubicación actual (si Ajustes no tiene pausa global).
   /// También intenta append a `location_history` (best-effort; no tumba el live).
-  /// GF-18: máx. 1 punto / 5 min y skip si coords ≈ último historial.
+  /// GF-81: máx. 1 punto / 5 min (duro) y skip si coords ≈ último historial.
   /// GF-80: insert por grupo (no batch) + fallback legacy sin `group_id` si
   /// el SQL group_scope aún no está APPLY; errores ya no se tragan en silencio
   /// (debugPrint). El mapa en vivo sigue OK si falla el historial.

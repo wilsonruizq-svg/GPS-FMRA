@@ -32,21 +32,21 @@ void main() {
     );
   });
 
-  test('significant move appends inside 5 min', () {
+  test('significant move still skips inside 5 min (hard interval)', () {
     final t0 = DateTime.utc(2026, 11, 28, 12);
     LocationShareService.rememberHistorySampleForTest(
       lat: -0.18000,
       lon: -78.46000,
       atUtc: t0,
     );
-    // ~111 m north (0.001 deg lat).
+    // ~111 m north (0.001 deg lat) — must NOT append before 5 min.
     expect(
       LocationShareService.shouldAppendHistorySample(
         lat: -0.17900,
         lon: -78.46000,
         nowUtc: t0.add(const Duration(minutes: 1)),
       ),
-      isTrue,
+      isFalse,
     );
   });
 
